@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { displayFor, displayCommand, DISPLAY_PRESETS, checkedDisplayReport, displayCrop } from '../public/display-presets.mjs';
 import { preferenceInput } from '../src/validation.mjs';
-import { passwordHash, equalHash, digest, randomToken, publicAsset } from '../src/auth.mjs';
+import { credentialsMatch, credentialTag, authenticated, authRoute, digest, randomToken, publicAsset } from '../src/auth.mjs';
 test('all display presets preserve proportions, rotate and scale density with pixels', () => {
   for (const preset of DISPLAY_PRESETS) {
     const native = displayFor({ display: preset.id, quality: 'native' });
@@ -18,14 +18,23 @@ test('all display presets preserve proportions, rotate and scale density with pi
   assert.throws(() => displayCommand({ width: '1080;id', height: 2340, density: 480 }));
   assert.throws(() => preferenceInput({ cpus: 'auto', profile: 'phone-light', theme: 'light', display: 'arbitrary' }));
 });
-test('password derivation is salted and cookies use independent random tokens', async () => {
-  const salt = randomToken();
-  const hash = await passwordHash('test-only-password', salt);
-  assert.ok(equalHash(hash, await passwordHash('test-only-password', salt)));
-  assert.ok(!equalHash(hash, await passwordHash('different-password', salt)));
-  assert.ok(!equalHash(hash, await passwordHash('test-only-password', randomToken())));
+test('Worker secrets authenticate the chosen account and rotating a secret changes the session version', async () => {
+  const env = { LOGIN_USERNAME: 'fixture-owner', LOGIN_PASSWORD: 'fixture-test-password', NETWORK_SECRET: 'n'.repeat(64) };
+  assert.ok(await credentialsMatch(env, 'fixture-owner', 'fixture-test-password'));
+  assert.ok(!await credentialsMatch(env, 'other-owner', 'fixture-test-password'));
+  assert.ok(!await credentialsMatch(env, 'fixture-owner', 'wrong-password'));
+  const tag = await credentialTag(env);
+  assert.equal(tag.length, 64);
+  for (const update of [{ LOGIN_USERNAME: 'new-owner' }, { LOGIN_PASSWORD: 'new-password' }, { NETWORK_SECRET: 'z'.repeat(64) }]) assert.notEqual(tag, await credentialTag({ ...env, ...update }));
   assert.equal((await digest(randomToken())).length, 64);
   assert.notEqual(randomToken(), randomToken());
+});
+test('unset login secrets fail closed without querying old account or session tables', async () => {
+  const env = { DB: { prepare() { throw new Error('must not query credentials'); } } };
+  const request = new Request('https://desk.example/auth/login', { method: 'POST', headers: { Origin: 'https://desk.example', 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal((await authRoute(request, env, '/auth/login')).status, 503);
+  const session = new Request('https://desk.example/api/library', { headers: { Cookie: `desk_session=${'a'.repeat(64)}` } });
+  assert.equal(await authenticated(session, env), false);
 });
 test('only login dependencies can be served without authentication', () => {
   for (const path of ['/login', '/style.css', '/theme.mjs', '/fonts/ibm-plex-sans-kr/IBMPlexSansKR-Regular.woff2']) assert.ok(publicAsset(path));

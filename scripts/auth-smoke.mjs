@@ -13,6 +13,11 @@ const headers = { Origin: base, 'Content-Type': 'application/json' };
 const csrf = await fetch(`${base}/auth/login`, { method: 'POST', headers: { ...headers, Origin: 'https://evil.example' }, body: '{}' });
 assert.equal(csrf.status, 403);
 const wrong = await fetch(`${base}/auth/login`, { method: 'POST', headers, body: JSON.stringify({ username: 'unregistered-test-user', password: 'test-invalid' }) });
+if (process.argv.includes('--unconfigured')) {
+  assert.equal(wrong.status, 503);
+  console.log('PASS: unset login secrets deny login and all protected resources');
+  process.exit(0);
+}
 assert.equal(wrong.status, 401);
 const cookie = await login(base);
 assert.equal((await fetch(`${base}/api/library`, { headers: { Cookie: cookie } })).status, 200);

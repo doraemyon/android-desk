@@ -10,7 +10,7 @@
 | 웹 | JavaScript ES Modules, HTML, CSS, IBM Plex Sans KR |
 | 로컬 저장 | IndexedDB의 APK, OPFS의 Android 디스크·상태 |
 | 서버 | Cloudflare Workers, D1, WebSocket, Workers TCP sockets |
-| 인증 | 단일 소유자 계정, PBKDF2-SHA256, D1 세션 |
+| 인증 | Cloudflare Workers Secrets, D1 세션 |
 
 ## 코드 구성
 
@@ -24,7 +24,7 @@
 - `src/system.mjs`: 고정한 Android 배포 저장소의 이미지 전송.
 - `migrations/`, `tests/`, `scripts/`: D1 스키마, 검사, 빌드·운영 도구.
 
-APK는 최대 512 MiB이며 파일 본문은 서버에 업로드하지 않습니다. D1에는 앱 메타데이터와 설정, 비밀번호의 솔트·해시, 만료 시간이 있는 세션 토큰의 해시만 저장합니다. 앱 보관함은 브라우저별 쿠키로 분리됩니다.
+APK는 최대 512 MiB이며 파일 본문은 서버에 업로드하지 않습니다. 로그인 아이디와 비밀번호는 Cloudflare Workers Secret에서만 읽습니다. D1에는 앱 메타데이터와 설정, 만료 시간이 있는 세션 토큰의 해시와 키가 있는 자격 증명 버전 태그를 저장합니다. 앱 보관함은 브라우저별 쿠키로 분리됩니다.
 
 ## 로컬 실행
 
@@ -33,12 +33,11 @@ Node 22 이상이 필요합니다. WASM이 포함되어 있어 일반적인 웹 
 ```sh
 npm ci
 npm run db:local
-node scripts/create-owner.mjs
-# .dev.vars에 NETWORK_SECRET=<무작위 64자리 hex> 설정
+# .dev.vars에 LOGIN_USERNAME, LOGIN_PASSWORD, NETWORK_SECRET 설정
 npm run dev
 ```
 
-`http://127.0.0.1:8787/login`에서 로그인합니다. 계정 생성 스크립트는 비밀번호를 무작위로 만들고 `.local/owner.local.json`에만 저장합니다. `DESK_USERNAME`, `DESK_PASSWORD` 환경변수로 직접 지정할 수도 있습니다. 공개 회원가입 경로는 없습니다. 소유자가 있으면 생성 스크립트는 덮어쓰지 않고 실패합니다.
+`http://127.0.0.1:8787/login`에서 로그인합니다. `.dev.vars`에 직접 정한 `LOGIN_USERNAME`, `LOGIN_PASSWORD`, 무작위 64자리 hex인 `NETWORK_SECRET`을 넣습니다. 기본 계정과 공개 회원가입 경로는 없습니다.
 
 ## 검사와 배포
 
@@ -54,12 +53,15 @@ Cloudflare에 배포할 때는 `wrangler.jsonc`의 계정·D1 ID와 스크립트
 
 ```sh
 npm run db:remote
-node scripts/create-owner.mjs --remote
+npx wrangler secret put LOGIN_USERNAME --profile doraemyon
+npx wrangler secret put LOGIN_PASSWORD --profile doraemyon
 npx wrangler secret put NETWORK_SECRET --profile doraemyon
 npm run deploy
 ```
 
-원격 계정 정보는 `.local/owner.remote.json`에 저장합니다. `.local`, `.dev.vars`, `.env`, `.wrangler`, APK와 자격 증명을 커밋하지 않습니다. 통합 검사는 기본적으로 해당 로컬 계정 파일을 읽으며 `DESK_CREDENTIALS_FILE`로 위치를 지정할 수 있습니다.
+대시보드에서는 **Workers & Pages → app → Settings → Variables and Secrets → Add**에서 Type을 **Secret**으로 선택하고 `LOGIN_USERNAME`, `LOGIN_PASSWORD`를 직접 등록한 뒤 Deploy합니다. 값을 공개 코드나 일반 환경변수 `vars`에 넣지 않습니다. 두 로그인 Secret이 없으면 로그인과 기존 세션을 거부합니다. Secret을 변경하면 기존 세션이 무효화됩니다.
+
+`.local`, `.dev.vars`, `.env`, `.wrangler`, APK와 자격 증명을 커밋하지 않습니다. 인증 통합 검사는 `DESK_TEST_USERNAME`, `DESK_TEST_PASSWORD` 환경변수로 검사할 계정을 전달합니다. 아직 로그인 Secret을 등록하지 않은 배포본은 `node scripts/auth-smoke.mjs https://your-worker.example --unconfigured`로 차단 상태를 검사할 수 있습니다.
 
 ## 실행 엔진 빌드
 

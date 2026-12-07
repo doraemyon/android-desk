@@ -15,7 +15,7 @@ Changes made on 2026-12-07:
 - Same-origin Android artifact transport, preserving range requests and hashes.
 - Cloudflare socket/WebSocket adapter for installation-free guest networking.
 - Engine bridge for APK installation, navigation, screenshots and saving.
-- Owner-only login, authenticated image/API/gateway routes, display presets.
+- Worker Secret-based owner login, authenticated image/API/gateway routes, display presets.
 - Viewport-fitted interface, IBM Plex Sans KR, animated dark/light themes.
 - Source-based single-core and multi-core WebAssembly build scripts.
 
