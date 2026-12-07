@@ -1,5 +1,6 @@
 // Cloudflare adapter for the browser machine's virtio-net uplink.
 // TCP runs at the edge; the Android CPU and OS remain in the browser.
+import { authenticated } from './auth.mjs';
 import { connect } from 'cloudflare:sockets';
 import { handleHttp, checkLane } from './relay/gateway.mjs';
 import { Lane } from './relay/lane.mjs';
@@ -44,6 +45,9 @@ export async function network(request, env) {
   server.addEventListener('message', event => lane.onMessage(event.data).catch(() => lane.end('protocol')));
   server.addEventListener('close', () => lane.onClose());
   server.addEventListener('error', () => lane.onClose());
+  const authTimer = setInterval(() => { authenticated(request, env).then(valid => { if (!valid) { clearInterval(authTimer); lane.end('authentication'); } }).catch(() => { clearInterval(authTimer); lane.end('authentication'); }); }, 60000);
+  server.addEventListener('close', () => clearInterval(authTimer));
+  server.addEventListener('error', () => clearInterval(authTimer));
   lane.start();
   return new Response(null, { status: 101, webSocket: client });
 }

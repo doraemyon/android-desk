@@ -1,7 +1,10 @@
 // Android Desk integration. Original engine: Vetro, AGPL-3.0-only.
 // This same-origin bridge exposes a small set of controls to our workspace.
 const $ = id => document.getElementById(id);
+let logicalScreen = null;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+import { displayCommand, checkedDisplayReport, displayCrop } from '/display-presets.mjs';
+if (new URLSearchParams(location.search).get('desk') === '1') document.documentElement.classList.add('desk-host');
 async function ready() {
   if (window.vetroAndroid?.state().adb.state !== 'ready') throw new Error('Android가 아직 준비 중입니다. 잠시 기다려 주세요.');
 }
@@ -28,6 +31,23 @@ window.deskEngine = {
     };
   },
   async install(buffer, name) { await ready(); return window.vetroAndroid.install(buffer, name); },
+  async configureDisplay(screen) {
+    await ready();
+    const command = displayCommand(screen);
+    $('adb-out').textContent += `$ ${command}\n`;
+    const result = await window.vetroAndroid.shell(command);
+    $('adb-out').textContent += `${result.stdout}${result.stderr}\n`;
+    $('adb-out').dataset.displayResult = JSON.stringify(result);
+    if (result.exitCode && result.exitCode !== 0) throw new Error(`화면 설정 실패: ${result.stderr || result.stdout}`);
+    if (!checkedDisplayReport(result.stdout, screen)) throw new Error('Android 화면 설정 결과가 요청한 해상도와 다릅니다. 다시 시도해 주세요.');
+    logicalScreen = { ...screen };
+    const root = document.documentElement;
+    root.style.setProperty('--desk-ratio', screen.width / screen.height);
+    const canvas = $('screen');
+    root.dataset.deskCrop = screen.width / screen.height < canvas.width / canvas.height ? 'horizontal' : 'vertical';
+    return { width: screen.width, height: screen.height, density: screen.density, physicalWidth: canvas.width, physicalHeight: canvas.height, report: result.stdout };
+
+  },
   async sample(id) {
     await ready();
     if (!['minesweeper', 'flowit'].includes(id)) throw new Error('지원하지 않는 샘플입니다.');
@@ -45,7 +65,11 @@ window.deskEngine = {
   async screenshot() {
     await ready();
     const canvas = $('screen');
-    return new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('스크린샷을 만들 수 없습니다.')), 'image/png'));
+    const output = document.createElement('canvas');
+    output.width = logicalScreen?.width || canvas.width; output.height = logicalScreen?.height || canvas.height;
+    const crop = displayCrop(canvas.width, canvas.height, output.width, output.height);
+    output.getContext('2d').drawImage(canvas, crop.x, crop.y, crop.width, crop.height, 0, 0, output.width, output.height);
+    return new Promise((resolve, reject) => output.toBlob(b => b ? resolve(b) : reject(new Error('스크린샷을 만들 수 없습니다.')), 'image/png'));
   },
   async save() {
     await ready();

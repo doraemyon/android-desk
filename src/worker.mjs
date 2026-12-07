@@ -1,9 +1,10 @@
 import { appInput, preferenceInput } from './validation.mjs';
 import { network } from './network.mjs';
 import { systemAsset } from './system.mjs';
+import { authenticated, authRoute, publicAsset } from './auth.mjs';
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
-const defaults = { cpus: 'auto', profile: 'phone-light', theme: 'light' };
+const defaults = { cpus: 'auto', profile: 'phone-light', theme: 'light', display: 'galaxy-s26', quality: 'fast', orientation: 'natural' };
 const encoder = new TextEncoder();
 async function ownerFor(request) {
   let token = /(?:^|;\s*)desk=([a-f0-9]{64})(?:;|$)/.exec(request.headers.get('Cookie') || '')?.[1];
@@ -19,6 +20,9 @@ export function secure(response, path) {
   const headers = new Headers(response.headers);
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'same-origin');
+  headers.set('Cache-Control', 'private, no-store');
+  headers.set('X-Frame-Options', 'SAMEORIGIN');
+  headers.set('Strict-Transport-Security', 'max-age=31536000');
   headers.set('Cross-Origin-Opener-Policy', 'same-origin');
   headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
   headers.set('Cross-Origin-Resource-Policy', 'same-origin');
@@ -47,7 +51,7 @@ async function api(request, env, path) {
   if (path === '/api/library' && request.method === 'GET') {
     const [apps, preferences] = await Promise.all([
       env.DB.prepare('SELECT id,name,package,version,size,created_at,last_opened_at FROM apps WHERE owner=? ORDER BY created_at DESC LIMIT 50').bind(owner).all(),
-      env.DB.prepare('SELECT cpus,profile,theme FROM preferences WHERE owner=?').bind(owner).first(),
+      env.DB.prepare('SELECT cpus,profile,theme,display,quality,orientation FROM preferences WHERE owner=?').bind(owner).first(),
     ]);
     result = json({ apps: apps.results, preferences: preferences || defaults });
   } else if (path === '/api/apps' && request.method === 'POST') {
@@ -68,7 +72,7 @@ async function api(request, env, path) {
     const text = await request.text();
     if (text.length > 4096) return json({ error: '요청 크기를 초과했습니다.' }, 413);
     const p = preferenceInput(JSON.parse(text));
-    await env.DB.prepare("INSERT INTO preferences(owner,cpus,profile,theme) VALUES(?,?,?,?) ON CONFLICT(owner) DO UPDATE SET cpus=excluded.cpus,profile=excluded.profile,theme=excluded.theme,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(owner, p.cpus, p.profile, p.theme).run();
+    await env.DB.prepare("INSERT INTO preferences(owner,cpus,profile,theme,display,quality,orientation) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner) DO UPDATE SET cpus=excluded.cpus,profile=excluded.profile,theme=excluded.theme,display=excluded.display,quality=excluded.quality,orientation=excluded.orientation,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(owner, p.cpus, p.profile, p.theme, p.display, p.quality, p.orientation).run();
     result = json({ preferences: p });
   } else result = json({ error: '요청한 경로를 찾을 수 없습니다.' }, 404);
   if (fresh) result.headers.set('Set-Cookie', `desk=${token}; Path=/api; Max-Age=31536000; HttpOnly; SameSite=Strict${new URL(request.url).protocol === 'https:' ? '; Secure' : ''}`);
@@ -79,6 +83,14 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     try {
+      if (path.startsWith('/auth/')) return secure(await authRoute(request, env, path), path);
+      if (publicAsset(path)) {
+        return secure(await env.ASSETS.fetch(request), path);
+      }
+      if (!await authenticated(request, env)) {
+        const protectedResource = path.startsWith('/api/') || path.startsWith('/gateway/') || path.startsWith('/system/') || path.startsWith('/engine/');
+        return secure(protectedResource ? json({ error: '로그인이 필요합니다.' }, 401) : new Response(null, { status: 302, headers: { Location: '/login', 'Cache-Control': 'no-store' } }), path);
+      }
       const response = path.startsWith('/gateway/') ? await network(request, env)
         : path.startsWith('/system/') ? await systemAsset(request)
         : path.startsWith('/api/') ? await api(request, env, path) : await env.ASSETS.fetch(request);

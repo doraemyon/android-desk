@@ -1,3 +1,4 @@
+import { DISPLAY_PRESETS, DISPLAY_QUALITIES, displaySettings } from '../public/display-presets.mjs';
 export const MAX_APK = 512 * 1024 * 1024;
 export function appInput(body) {
   if (!body || typeof body !== 'object') throw new Error('앱 정보가 올바르지 않습니다.');
@@ -11,5 +12,8 @@ export function appInput(body) {
 }
 export function preferenceInput(body) {
   if (!body || !['auto', '1', '2', '4'].includes(body.cpus) || !['phone-light', 'light'].includes(body.profile) || !['light', 'dark'].includes(body.theme)) throw new Error('설정값이 올바르지 않습니다.');
-  return { cpus: body.cpus, profile: body.profile, theme: body.theme };
+  if (body.display !== undefined && !DISPLAY_PRESETS.some(p => p.id === body.display)) throw new Error('기기 화면 설정값이 올바르지 않습니다.');
+  if (body.quality !== undefined && !Object.hasOwn(DISPLAY_QUALITIES, body.quality)) throw new Error('해상도 설정값이 올바르지 않습니다.');
+  if (body.orientation !== undefined && !['natural', 'portrait', 'landscape'].includes(body.orientation)) throw new Error('화면 방향 설정값이 올바르지 않습니다.');
+  return { cpus: body.cpus, profile: body.profile, theme: body.theme, ...displaySettings(body) };
 }

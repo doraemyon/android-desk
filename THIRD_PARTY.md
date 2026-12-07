@@ -34,3 +34,11 @@ Sample APKs are fetched from the pinned public catalog and verified with SHA-256
 ## Other notices
 
 `coi-serviceworker.js` is MIT-licensed code by Guido Zuidhof and contributors. Its original notice is preserved under `public/engine/app/vendor/`. Other dependencies retain the licences distributed with their packages and recorded by `package-lock.json`.
+
+## IBM Plex Sans KR
+
+IBM Plex Sans KR is distributed under the SIL Open Font License 1.1. The original OFL text is preserved in `public/fonts/ibm-plex-sans-kr/LICENSE.txt`. The four unmodified WOFF2 weights come from IBM's official `@ibm/plex-sans-kr` npm package, recorded in `package-lock.json`.
+
+## Display specification references
+
+The screen presets use the published [Galaxy S26 specifications](https://www.samsung.com/uk/smartphones/galaxy-s26/specs/) and [Galaxy Z Fold8 / Fold8 Ultra comparison](https://www.samsung.com/fr/support/mobile-devices/what-is-the-difference-between-the-galaxy-z-fold8-ultra-and-z-fold8/). Preset density is an emulator UI setting. Android remains AOSP 15, independent of Samsung firmware.

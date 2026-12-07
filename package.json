@@ -9,7 +9,10 @@
     "test": "node --test tests/*.test.mjs",
     "db:local": "wrangler d1 migrations apply android-desk --local",
     "db:remote": "wrangler d1 migrations apply android-desk --remote --profile doraemyon",
-    "check": "node --check src/worker.mjs && node --check public/app.mjs && node --check public/engine/app/desk-bridge.mjs"
+    "check": "node --check src/worker.mjs && node --check src/auth.mjs && node --check public/app.mjs && node --check public/login.mjs && node --check public/theme.mjs && node --check public/engine/app/desk-bridge.mjs"
   },
-  "devDependencies": { "wrangler": "4.171.0" }
+  "devDependencies": {
+    "@ibm/plex-sans-kr": "^1.1.0",
+    "wrangler": "4.171.0"
+  }
 }

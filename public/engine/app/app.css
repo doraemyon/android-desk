@@ -1565,3 +1565,13 @@ html.keys-rule.embed[data-keys='page'] #nav { display: flex !important; }
 /* The embedded strip with the page's keys: the link at its right end, short. */
 html.keys-rule.embed[data-keys='page'] #embed-badge { position: absolute; }
 html.keys-rule.embed[data-keys='page'] .embed-badge-long { display: none; }
+html.embed.desk-host #machine{--bar:0px}html.embed.desk-host #controls{display:none!important}html.embed.desk-host #screen-box{width:min(100vw,100dvh * var(--r))}
+
+/* WindowManager renders the selected logical display inside the fixed scanout.
+   Remove its outer letterbox without stretching, keeping canvas bounds intact
+   so the existing pointer-to-physical-coordinate mapping remains correct. */
+html.embed.desk-host #screen-box{width:100vw;height:100dvh;overflow:hidden}
+html.embed.desk-host #screen-wrap{width:100%!important;height:100%!important;aspect-ratio:auto;overflow:hidden;display:flex;align-items:center;justify-content:center;flex:none;position:relative}
+html.embed.desk-host[data-desk-crop] #screen{position:absolute;flex:none;min-width:0;min-height:0;max-width:none;max-height:none;object-fit:contain;transform:none}
+html.embed.desk-host[data-desk-crop=horizontal] #screen{height:100%;width:auto}
+html.embed.desk-host[data-desk-crop=vertical] #screen{width:100%;height:auto}

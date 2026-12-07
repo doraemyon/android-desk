@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
+import { login } from './auth-client.mjs';
 import WebSocket from 'ws';
 import { encode, decode } from '../src/relay/protocol.mjs';
 import { buildQuery, answerAddrs } from '../src/relay/dns.mjs';
 const base = process.argv[2] || 'http://127.0.0.1:8787';
+const cookie = await login(base);
 const host = process.argv[3] || 'www.google.com';
-const response = await fetch(`${base}/gateway/session`, { method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json' }, body: '{}' });
+const response = await fetch(`${base}/gateway/session`, { method: 'POST', headers: { Cookie: cookie, Origin: base, 'Content-Type': 'application/json' }, body: '{}' });
 assert.equal(response.status, 200, await response.clone().text());
 const session = await response.json();
 await new Promise((resolve, reject) => {
-  const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/gateway/lane?token=${encodeURIComponent(session.token)}&lane=0`, { headers: { Origin: base } });
+  const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/gateway/lane?token=${encodeURIComponent(session.token)}&lane=0`, { headers: { Cookie: cookie, Origin: base } });
   let http = '';
   const timeout = setTimeout(() => { ws.close(); reject(new Error('Gateway smoke timed out')); }, 25000);
   let dns = false, web = false;

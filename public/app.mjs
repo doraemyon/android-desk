@@ -1,4 +1,6 @@
 import { apkInfo, zipEntries } from '/engine/node/apk.mjs';
+import { DISPLAY_PRESETS, displaySettings, displayFor, displayKey } from '/display-presets.mjs';
+import { initTheme, setTheme } from '/theme.mjs';
 
 const paths = {
   android: '<path d="m7 4 2 3m8-3-2 3M4 18a8 8 0 0 1 16 0Z"/><path d="M4 18h16"/><circle cx="8.5" cy="13.5" r=".7" fill="currentColor" stroke="none"/><circle cx="15.5" cy="13.5" r=".7" fill="currentColor" stroke="none"/>',
@@ -28,13 +30,41 @@ function icon(name) { return `<svg viewBox="0 0 24 24" fill="none" stroke="curre
 function hydrate(root = document) { root.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); }); }
 hydrate();
 const $ = id => document.getElementById(id);
-let apps = [], preferences = { cpus: 'auto', profile: 'phone-light', theme: 'light' };
+let apps = [], preferences = { cpus: 'auto', profile: 'phone-light', theme: 'light', ...displaySettings() };
 let frame = null, engine = null, poll = null, starting = false, pending = null, selected = null, importing = false, saving = false;
+let appliedDisplay = null, displayTask = null, displayFailure = null, displayedRatio = displayFor(preferences).ratio;
+function fillDisplayOptions(select) {
+  select.replaceChildren();
+  for (const group of [...new Set(DISPLAY_PRESETS.map(p => p.group))]) {
+    const optgroup = document.createElement('optgroup'); optgroup.label = group;
+    for (const preset of DISPLAY_PRESETS.filter(p => p.group === group)) {
+      const option = document.createElement('option'); option.value = preset.id; option.textContent = `${preset.name} · ${preset.width} × ${preset.height}`; optgroup.append(option);
+    }
+    select.append(optgroup);
+  }
+}
+fillDisplayOptions($('display-select'));
+fillDisplayOptions($('settings-form').elements.display);
+function fitPhone() {
+  const stage = $('stage'), shell = $('phone-shell'), toolbar = stage.querySelector('.device-toolbar');
+  const style = getComputedStyle(stage);
+  const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  const padY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  const gap = parseFloat(style.gap) || 20, border = 16;
+  const width = Math.max(1, stage.clientWidth - padX - toolbar.offsetWidth - gap - border);
+  const height = Math.max(1, Math.min(stage.clientHeight - padY, document.fullscreenElement ? 1200 : 720) - border);
+  const innerWidth = Math.min(width, height * displayedRatio);
+  shell.style.width = `${innerWidth + border}px`;
+  shell.style.height = `${innerWidth / displayedRatio + border}px`;
+  shell.classList.toggle('landscape', displayedRatio > 1);
+}
+new ResizeObserver(fitPhone).observe($('stage'));
 let toastTimer;
 function toast(message, long = false) { $('toast').textContent = message; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, long ? 11000 : 5000); }
 function banner(message) { $('connection-banner').textContent = message; $('connection-banner').hidden = !message; }
 async function api(path, options = {}) {
   const response = await fetch(`/api${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...options.headers } });
+  if (response.status === 401) { location.replace('/login'); throw new Error('로그인이 만료됐습니다. 다시 로그인해 주세요.'); }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || '서버에 연결할 수 없습니다.');
   return data;
@@ -77,7 +107,7 @@ async function init() {
   try {
     const data = await api('/library');
     apps = data.apps;
-    preferences = data.preferences;
+    preferences = { ...preferences, ...data.preferences, ...displaySettings(data.preferences) };
     for (const item of local) if (!apps.some(a => a.id === item.id)) apps.push(item.meta);
   } catch (e) {
     apps = local.map(item => item.meta);
@@ -94,14 +124,17 @@ async function init() {
     if (quota && quota - usage < 1500000000) { $('compat-notice').textContent = '첫 실행과 상태 저장을 위해 브라우저 저장 공간을 1.5GB 이상 확보해 주세요.'; $('compat-notice').hidden = false; }
   }
 }
-function applyPreferences() {
-  document.body.dataset.theme = preferences.theme;
-  const landscape = preferences.profile === 'light';
-  $('spec-resolution').textContent = landscape ? '960 × 600' : '540 × 960';
-  $('device-label').textContent = landscape ? 'Android Landscape' : 'Android Phone';
-  $('device-spec').textContent = `Android 15 · ${landscape ? '960 × 600' : '540 × 960'}`;
+function applyPreferences(animate = false) {
+  if (document.body.dataset.theme !== preferences.theme) setTheme(preferences.theme, animate);
+  const screen = displayFor(preferences);
+  $('spec-resolution').textContent = `${screen.width} × ${screen.height}`;
+  $('device-label').textContent = screen.name;
+  $('device-spec').textContent = `Android 15 · ${screen.width} × ${screen.height}`;
+  $('display-select').value = screen.display;
+  $('quality-select').value = screen.quality;
+  $('orientation-select').value = screen.orientation;
   $('spec-cpus').textContent = preferences.cpus === 'auto' ? '자동' : `${preferences.cpus}코어`;
-  if (!frame) $('phone-shell').classList.toggle('landscape', landscape);
+  displayedRatio = screen.ratio; fitPhone();
 }
 async function importFile(file) {
   if (importing) return toast('현재 파일 처리가 끝난 뒤 추가해 주세요.');
@@ -134,14 +167,15 @@ function start(sample = null) {
   if (frame) return;
   starting = true; setSession('loading', '준비 중', '실행 엔진을 준비하고 있습니다.');
   $('idle-screen').hidden = true;
-  const p = new URLSearchParams({ embed: '1', profile: preferences.profile, cpus: preferences.cpus, gateway: `${location.origin}/gateway` });
+  appliedDisplay = null; displayFailure = null; displayTask = null;
+  const p = new URLSearchParams({ embed: '1', profile: 'phone-light', cpus: preferences.cpus, gateway: `${location.origin}/gateway`, desk: '1', rotate: '0' });
   if (sample) pending = async () => {
     toast('샘플 앱을 설치하고 여는 중입니다…', true);
     await engine.sample(sample);
     toast('샘플 앱을 실행했습니다.');
   };
   frame = document.createElement('iframe'); frame.title = '실제 Android 15 화면'; frame.allow = 'cross-origin-isolated; fullscreen'; frame.src = `/engine/app/?${p}`;
-  $('phone-screen').append(frame); $('stop-button').hidden = false; $('fullscreen-button').disabled = false;
+  $('phone-screen').append(frame); $('phone-screen').append($('display-overlay')); $('display-overlay').hidden = false; $('display-overlay-text').textContent = 'Android 준비 중…'; $('stop-button').hidden = false; $('fullscreen-button').disabled = false;
   poll = setInterval(updateEngine, 600);
 }
 function setSession(kind, label, message) {
@@ -149,6 +183,26 @@ function setSession(kind, label, message) {
   $('session-dot').className = `session-dot ${kind}`; $('session-dot').hidden = !message; $('progress-label').textContent = message;
 }
 let previousLog = '', logLines = [], lastError = '';
+async function applyEngineDisplay() {
+  if (displayTask || !engine?.status().ready) return;
+  const currentFrame = frame, currentEngine = engine, key = displayKey(preferences), screen = displayFor(preferences);
+  $('display-overlay').hidden = false; $('display-overlay-text').textContent = `${screen.width} × ${screen.height} 적용 중…`;
+  document.querySelectorAll('[data-command]').forEach(b => b.disabled = true);
+  let displayTimer;
+  const task = Promise.race([currentEngine.configureDisplay(screen), new Promise((_, reject) => { displayTimer = setTimeout(() => reject(new Error('화면 설정 응답이 지연되고 있습니다. 종료 후 다시 시작하거나 해상도를 낮춰 주세요.')), 600000); })]);
+  displayTask = task;
+  try {
+    await task;
+    if (frame !== currentFrame) return;
+    appliedDisplay = key; displayFailure = null;
+    if (displayKey(preferences) === key) { displayedRatio = screen.ratio; fitPhone(); $('display-overlay').hidden = true; }
+  } catch (error) {
+    if (frame !== currentFrame) return;
+    displayFailure = key;
+    $('display-overlay-text').textContent = error.message;
+    setSession('error', '화면 설정 확인', error.message); report(error);
+  } finally { clearTimeout(displayTimer); if (displayTask === task) displayTask = null; }
+}
 function updateEngine() {
   if (!frame) return;
   try {
@@ -162,6 +216,10 @@ function updateEngine() {
       setSession('error', '확인 필요', '실행 중 문제가 발생했습니다. 실행 상태를 확인해 주세요.');
       if (lastError !== detail) { lastError = detail; toast('Android를 실행하지 못했습니다. 오른쪽 실행 상태에서 원인을 확인할 수 있습니다.', true); }
     } else if (state.ready) {
+      if (appliedDisplay !== displayKey(preferences)) {
+        if (displayFailure !== displayKey(preferences)) { setSession('loading', '화면 적용 중', 'Android 화면 해상도를 변경하고 있습니다…'); applyEngineDisplay(); }
+        return;
+      }
       setSession('running', '실행 중', saving ? '상태 저장 중…' : '');
       starting = false; $('download-progress').hidden = true;
       document.querySelectorAll('[data-command]').forEach(b => b.disabled = false);
@@ -189,13 +247,13 @@ async function runApp(app) {
     try { await api(`/apps/${app.id}/opened`, { method: 'POST', body: '{}' }); } catch {}
   };
   if (!frame) { pending = run; start(); }
-  else if (engine?.status().ready) await run();
+  else if (engine?.status().ready && appliedDisplay === displayKey(preferences) && !displayTask) await run();
   else { pending = run; toast('Android가 준비되면 앱을 실행합니다.'); }
 }
 async function sampleApp(id) {
   if (!frame) { start(id); return; }
   const run = async () => { toast('샘플 앱을 설치하고 여는 중입니다…', true); await engine.sample(id); toast('샘플 앱을 실행했습니다.'); };
-  if (engine?.status().ready) await run();
+  if (engine?.status().ready && appliedDisplay === displayKey(preferences) && !displayTask) await run();
   else { pending = run; toast('Android가 준비되면 샘플 앱을 엽니다.'); }
 }
 async function command(name) {
@@ -212,6 +270,7 @@ async function command(name) {
 function stop() {
   clearInterval(poll); frame?.remove(); frame = engine = null; pending = null; starting = false; saving = false;
   $('idle-screen').hidden = false; $('stop-button').hidden = true; $('download-progress').hidden = true; $('fullscreen-button').disabled = true;
+  appliedDisplay = null; displayFailure = null; displayTask = null; $('display-overlay').hidden = true;
   document.querySelectorAll('[data-command]').forEach(b => b.disabled = true);
   $('stop-dialog').close(); setSession('', '대기 중', ''); applyPreferences();
 }
@@ -232,22 +291,32 @@ function openSettings() { for (const [k, v] of Object.entries(preferences)) if (
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 $('settings-form').addEventListener('submit', async e => {
   e.preventDefault();
-  const data = Object.fromEntries(new FormData(e.target));
-  try { await api('/preferences', { method: 'PUT', body: JSON.stringify(data) }); preferences = data; localStorage.setItem('desk-preferences', JSON.stringify(data)); applyPreferences(); $('settings-dialog').close(); toast(frame ? '설정을 저장했습니다. 기기 설정은 다음 실행부터 적용됩니다.' : '설정을 저장했습니다.'); } catch (error) { report(error); }
+  const data = { ...preferences, ...Object.fromEntries(new FormData(e.target)) };
+  try { await api('/preferences', { method: 'PUT', body: JSON.stringify(data) }); preferences = data; displayFailure = null; localStorage.setItem('desk-preferences', JSON.stringify(data)); applyPreferences(true); $('settings-dialog').close(); toast(frame ? '설정을 저장했습니다. CPU 설정은 다음 실행부터 적용됩니다.' : '설정을 저장했습니다.'); } catch (error) { report(error); }
 });
+let preferenceQueue = Promise.resolve();
+for (const [id, key] of [['display-select', 'display'], ['quality-select', 'quality'], ['orientation-select', 'orientation']]) {
+  $(id).addEventListener('change', event => {
+    preferences = { ...preferences, [key]: event.target.value };
+    const next = { ...preferences };
+    displayFailure = null; localStorage.setItem('desk-preferences', JSON.stringify(next)); applyPreferences();
+    preferenceQueue = preferenceQueue.catch(() => {}).then(() => api('/preferences', { method: 'PUT', body: JSON.stringify(next) }));
+    preferenceQueue.catch(report);
+  });
+}
 $('stop-button').addEventListener('click', () => $('stop-dialog').showModal());
 $('confirm-stop').addEventListener('click', stop);
 $('save-stop').addEventListener('click', async () => { $('save-stop').disabled = true; try { await command('save'); if (engine?.status().ready && !saving) stop(); } catch (e) { report(e); } finally { $('save-stop').disabled = false; } });
 $('fullscreen-button').addEventListener('click', async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await $('stage').requestFullscreen(); } catch { toast('이 브라우저에서 전체 화면을 사용할 수 없습니다.'); } });
 $('library-nav').addEventListener('click', () => $('app-list').scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
-window.addEventListener('message', e => {
-  if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
-  if (e.data?.type === 'vetro:screen') {
-    const { width, height } = e.data;
-    if (width > 0 && height > 0 && width < 5000 && height < 5000) {
-      $('phone-shell').classList.toggle('landscape', width > height);
-      $('phone-shell').style.aspectRatio = `${width} / ${height}`;
-    }
-  }
+initTheme(async theme => {
+  preferences.theme = theme;
+  localStorage.setItem('desk-preferences', JSON.stringify(preferences));
+  try { await api('/preferences', { method: 'PUT', body: JSON.stringify(preferences) }); } catch (error) { report(error); }
 });
 init().catch(report);
+
+$('logout-button').addEventListener('click', async () => {
+  if (frame && !confirm('저장하지 않은 Android 상태는 사라집니다. 로그아웃할까요?')) return;
+  try { const response = await fetch('/auth/logout', { method: 'POST' }); if (!response.ok) throw new Error('로그아웃하지 못했습니다.'); location.replace('/login'); } catch (error) { report(error); }
+});

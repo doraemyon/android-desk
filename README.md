@@ -1,78 +1,84 @@
 # Android Desk
 
-[Open Android Desk](https://app.doraemyon.workers.dev)
+브라우저에서 ARM64 Android 15를 실행하는 코드입니다. Vetro 실행 엔진을 수정한 배포본이며, CPU 에뮬레이터를 처음부터 작성한 프로젝트는 아닙니다. 방문자 PC에 별도 프로그램을 설치하지 않습니다.
 
-Android 15 runs in the browser through an ARM64 WebAssembly emulator. Visitors do not install Android Studio, a desktop emulator, an extension, Vetro Connect, or an agent. The execution core is based on the open-source Vetro project and is compiled from the included source. This is a modified distribution, not a newly authored CPU emulator.
+## 기술 스택
 
-## Features
+| 영역 | 구성 |
+| --- | --- |
+| 실행 엔진 | Rust → WebAssembly, Vetro ARM64, AOSP 15 |
+| 웹 | JavaScript ES Modules, HTML, CSS, IBM Plex Sans KR |
+| 로컬 저장 | IndexedDB의 APK, OPFS의 Android 디스크·상태 |
+| 서버 | Cloudflare Workers, D1, WebSocket, Workers TCP sockets |
+| 인증 | 단일 소유자 계정, PBKDF2-SHA256, D1 세션 |
 
-- APK import, manifest and architecture checks, local browser storage; up to **512 MiB per APK**.
-- Actual Android installation and launch, pointer/keyboard interaction, Back/Home/Recents, screenshots and machine snapshots.
-- Phone and landscape profiles; automatic or selected 1/2/4-core execution.
-- D1 stores app metadata and preferences. APK bytes and Android state stay in browser IndexedDB/OPFS.
-- Cloudflare Workers carries guest DNS and TCP HTTP/HTTPS traffic over WebSocket. No local connectivity program is required.
-- Browser libraries are separated by a random HttpOnly cookie. There is no cross-device account synchronisation.
+## 코드 구성
 
-## Requirements and limits
+- `public/app.mjs`: APK 검사·보관, 기기 제어, 화면 크기 맞춤.
+- `public/display-presets.mjs`: Android 논리 화면 크기·밀도·방향 프리셋. 기기 이름은 화면 설정이며 Samsung 펌웨어를 실행하는 것은 아닙니다.
+- `public/theme.mjs`, `public/style.css`: 라이트·다크 테마와 전환 애니메이션. 동작 줄이기 설정을 따릅니다.
+- `public/engine/`: 수정한 Vetro 웹 런타임과 빌드한 WASM.
+- `engine-src/`: 고정한 Vetro 원본 전체 소스.
+- `src/worker.mjs`, `src/auth.mjs`: 라우팅, 인증, 앱 메타데이터 API.
+- `src/network.mjs`, `src/relay/`: 게스트 DNS·HTTP/HTTPS 네트워크 중계.
+- `src/system.mjs`: 고정한 Android 배포 저장소의 이미지 전송.
+- `migrations/`, `tests/`, `scripts/`: D1 스키마, 검사, 빌드·운영 도구.
 
-Use desktop Chrome or Edge and a computer with at least 8 GB RAM. The first phone snapshot download is about 700 MiB; later starts reuse browser storage. The emulator is slower than a hardware-accelerated Android device. A 512 MiB limit is an import ceiling, not a guarantee that every app of that size runs successfully; large apps consume additional browser and guest memory.
+APK는 최대 512 MiB이며 파일 본문은 서버에 업로드하지 않습니다. D1에는 앱 메타데이터와 설정, 비밀번호의 솔트·해시, 만료 시간이 있는 세션 토큰의 해시만 저장합니다. 앱 보관함은 브라우저별 쿠키로 분리됩니다.
 
-First app installation and launch can take several minutes on a slower host. Android Desk leaves full machine snapshots to the explicit save control during app installation, avoiding a multi-gigabyte background snapshot competing with an app's first launch.
+## 로컬 실행
 
-ARM64 and pure Java/Kotlin APKs are supported. Play Store, original Google Play Services, Play Integrity, 32-bit-only native APKs and heavy 3D workloads are outside the supported scope. iOS browsers are not supported by the engine. AAB/XAPK/split APK archives are not accepted by this interface.
-
-Guest networking allows public IPv4 TCP ports 80/443 and DNS. Private addresses and metadata endpoints are refused. Cloudflare's socket platform refuses some destinations, including Cloudflare addresses; not every app or web service can be reached. UDP beyond DNS and arbitrary TCP ports are not exposed.
-
-Browser execution has no imposed monthly or session duration limit. Workers and D1 are subject to the account's Cloudflare quotas. Android image bytes currently come from Vetro's pinned public distribution store through a same-origin route. Image SHA-256 checks remain enabled. This artifact dependency is separate from execution and is recorded in [THIRD_PARTY.md](THIRD_PARTY.md).
-
-## Development
-
-Requires Node 22+ and npm. The checked-in WASM files allow development without installing Rust.
+Node 22 이상이 필요합니다. WASM이 포함되어 있어 일반적인 웹 개발에는 Rust 설치가 필요 없습니다.
 
 ```sh
 npm ci
 npm run db:local
-# For local guest networking, create .dev.vars containing NETWORK_SECRET=<random 64 hex chars>
+node scripts/create-owner.mjs
+# .dev.vars에 NETWORK_SECRET=<무작위 64자리 hex> 설정
 npm run dev
 ```
 
-Open `http://127.0.0.1:8787` and start Android. Upload an APK using the left-side control or choose a sample. Machine data persists within this origin. Save state before ending a session; deleting browser data removes local APKs and Android state.
+`http://127.0.0.1:8787/login`에서 로그인합니다. 계정 생성 스크립트는 비밀번호를 무작위로 만들고 `.local/owner.local.json`에만 저장합니다. `DESK_USERNAME`, `DESK_PASSWORD` 환경변수로 직접 지정할 수도 있습니다. 공개 회원가입 경로는 없습니다. 소유자가 있으면 생성 스크립트는 덮어쓰지 않고 실패합니다.
 
-### Rebuild the execution core
+## 검사와 배포
 
-The complete pinned Vetro source is in `engine-src/`. Install its pinned Rust nightly `nightly-2026-09-15`, the `rust-src` component and the `wasm32-unknown-unknown` target. Then run:
+```sh
+npm test
+npm run check
+node scripts/auth-smoke.mjs
+node scripts/smoke.mjs
+node scripts/network-smoke.mjs
+```
+
+Cloudflare에 배포할 때는 `wrangler.jsonc`의 계정·D1 ID와 스크립트의 프로젝트 이름을 자신의 값으로 바꿉니다. 현재 프로젝트는 `doraemyon` Wrangler 프로필을 사용합니다.
+
+```sh
+npm run db:remote
+node scripts/create-owner.mjs --remote
+npx wrangler secret put NETWORK_SECRET --profile doraemyon
+npm run deploy
+```
+
+원격 계정 정보는 `.local/owner.remote.json`에 저장합니다. `.local`, `.dev.vars`, `.env`, `.wrangler`, APK와 자격 증명을 커밋하지 않습니다. 통합 검사는 기본적으로 해당 로컬 계정 파일을 읽으며 `DESK_CREDENTIALS_FILE`로 위치를 지정할 수 있습니다.
+
+## 실행 엔진 빌드
+
+Vetro는 `c636fa27069154620ced8bdb59333621b3d71832`에 고정되어 있습니다. Rust `nightly-2026-09-15`, `rust-src`, `wasm32-unknown-unknown` 타깃이 필요합니다.
 
 ```sh
 node scripts/build-engine.mjs
 ```
 
-On Windows, `node scripts/install-rust.mjs` can prepare an isolated development toolchain in `.local/`. Install the GNU variant of the same nightly and use GCC/MinGW when MSVC is unavailable. The build script uses an ASCII temp target directory on Windows to accommodate GNU linkers. These are developer tools, not visitor requirements.
+Windows에서는 `node scripts/install-rust.mjs`로 `.local`에 개발용 도구를 준비할 수 있습니다. GNU nightly와 MinGW/GCC 조합을 지원하며, 빌드 경로는 한글 경로의 링커 문제를 피하도록 ASCII 임시 경로를 사용합니다. 결과 WASM 두 개와 해시는 `public/engine/version.json`에 기록됩니다.
 
-The build produces both `vetro_wasm.wasm` and `vetro_wasm_threads.wasm` and records their SHA-256 in `public/engine/version.json`. Changes to the engine snapshot format or guest configuration require compatible phone snapshots; the included upstream tools document that process.
+## 제약
 
-### Checks
+첫 시작에 약 700 MiB의 상태를 받으며 PC용 Chrome·Edge와 RAM 8 GB 이상을 권장합니다. ARM64와 네이티브 코드가 없는 APK를 대상으로 하며, Play Store·Play Integrity·32비트 전용 APK·고성능 3D 앱은 지원하지 않거나 정상 동작하지 않을 수 있습니다. AAB·XAPK·분할 APK는 가져오지 않습니다. 기기 데이터는 브라우저 저장소를 지우면 사라집니다.
 
-```sh
-npm test
-npm run check
-node scripts/smoke.mjs
-node scripts/network-smoke.mjs https://app.doraemyon.workers.dev
-```
+기본 화면은 S26 비율과 50% 논리 해상도를 사용합니다. 75%·100%도 선택할 수 있으며 높은 해상도는 느립니다. 현재 고정 시스템 이미지의 물리 프레임버퍼는 540×960을 유지합니다. `cmd window`로 Android가 앱에 제공하는 실제 논리 해상도와 밀도를 바꾸고, 그 결과 생기는 바깥 여백만 잘라 비율을 유지합니다. 원본 기기의 픽셀 수와 같은 선명도를 보장하지 않습니다.
 
-## Cloudflare deployment
+게이트웨이는 공개 IPv4의 TCP 80/443과 DNS만 허용합니다. 사설·메타데이터 주소를 차단하고 Cloudflare의 목적지 제한을 따릅니다. 시스템 이미지 파일은 고정한 Vetro 공개 배포 저장소에 의존합니다. 에뮬레이터 자체의 시간 제한은 없으며 Workers와 D1 할당량은 적용됩니다. 공개 배포 시 확인한 위험과 적용한 보호는 [SECURITY.md](SECURITY.md)에 정리했습니다.
 
-This project uses Worker `app`, D1 `android-desk`, and the `doraemyon` profile. Supply your own account and database IDs when deploying a fork. No Cloudflare or GitHub token is stored in the repository.
+## 라이선스
 
-```sh
-npm run db:remote
-npx wrangler secret put NETWORK_SECRET --profile doraemyon
-npm run deploy
-```
-
-The secret signs short-lived, origin-bound network tokens. It is never sent to the browser. The rate limiter protects metadata and network session creation. Do not commit `.dev.vars`, `.env`, `.wrangler`, `.local` or user APKs.
-
-## Licence and attribution
-
-**AGPL-3.0-only.** Copyright (c) 2026 Lucian Medrihan for Vetro. Android Desk modifications copyright (c) 2026 doraemyon. Original notices, third-party licences and complete corresponding engine sources are preserved. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD_PARTY.md](THIRD_PARTY.md). The website offers its corresponding source through the visible source link.
-
-Android is a trademark of Google LLC. This project is independent of Google and of the Vetro maintainer.
+**AGPL-3.0-only.** Vetro © 2026 Lucian Medrihan. 수정본 © 2026 doraemyon. [LICENSE](LICENSE), [NOTICE](NOTICE), [THIRD_PARTY.md](THIRD_PARTY.md)에 원본 고지와 소스·이미지·폰트 라이선스를 보존했습니다. 웹 화면에서도 대응 소스 링크를 제공합니다.
