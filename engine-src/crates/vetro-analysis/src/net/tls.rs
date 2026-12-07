@@ -1,0 +1,203 @@
+//! TLS plaintext from the hooks (M7): the conversations captured at the
+//! `SSL_write`/`SSL_read` hooks become decoded HTTP requests and
+//! join the cleartext ones in the inspector and in the HAR.
+//!
+//! The network capture (ADR 0016) of a TLS connection is encrypted: here the
+//! plaintext does not come from the frames but from the hooks, with the connection
+//! (4-tuple), the process and the library already resolved by the machine
+//! (`SSL*` -> fd -> socket). Each conversation is one connection: the
+//! blocks towards the server (`SSL_write`) are the request, those from the
+//! server (`SSL_read`) the response.
+
+use std::net::SocketAddrV4;
+
+use super::body;
+use super::http;
+use super::inspector::{Attribution, HttpExchange, Timings};
+
+/// A block of plaintext of a TLS connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TlsMessage {
+    /// Guest time (microseconds), like the capture frames.
+    pub at_us: u64,
+    /// Towards the server (`SSL_write`) or from the server (`SSL_read`).
+    pub to_server: bool,
+    pub data: Vec<u8>,
+}
+
+/// A plaintext TLS connection, with attribution.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TlsConversation {
+    pub client: SocketAddrV4,
+    pub server: SocketAddrV4,
+    /// Server name (SNI or Host), if known.
+    pub host: Option<String>,
+    pub pid: i32,
+    pub tid: i32,
+    pub process: String,
+    pub package: Option<String>,
+    /// System `libssl` or Conscrypt (APEX).
+    pub library: String,
+    pub messages: Vec<TlsMessage>,
+}
+
+/// A reassembled direction: bytes and, for each offset, the instant it
+/// arrived (like `flow::Stream`).
+#[derive(Default)]
+struct Side {
+    bytes: Vec<u8>,
+    marks: Vec<(usize, u64)>,
+}
+
+impl Side {
+    fn push(&mut self, at: u64, data: &[u8]) {
+        if self.marks.last().map(|m| m.1) != Some(at) {
+            self.marks.push((self.bytes.len(), at));
+        }
+        self.bytes.extend_from_slice(data);
+    }
+
+    fn time_at(&self, offset: usize) -> u64 {
+        match self.marks.partition_point(|&(o, _)| o <= offset) {
+            0 => self.marks.first().map_or(0, |m| m.1),
+            i => self.marks[i - 1].1,
+        }
+    }
+}
+
+impl TlsConversation {
+    fn sides(&self) -> (Side, Side) {
+        let (mut req, mut resp) = (Side::default(), Side::default());
+        for m in &self.messages {
+            if m.to_server {
+                req.push(m.at_us, &m.data);
+            } else {
+                resp.push(m.at_us, &m.data);
+            }
+        }
+        (req, resp)
+    }
+
+    /// The HTTP requests of this connection, as [`HttpExchange`]
+    /// (`secure`), ready for the inspector.
+    pub fn exchanges(&self, flow: usize) -> Vec<HttpExchange> {
+        let (req, resp) = self.sides();
+        if !http::looks_like_request(&req.bytes) {
+            return Vec::new();
+        }
+        let reqs = http::parse_requests(&req.bytes);
+        let methods: Vec<&str> = reqs.iter().map(|r| r.method.as_str()).collect();
+        let mut resps = http::parse_responses(&resp.bytes, &methods, true).into_iter();
+        let mut out = Vec::new();
+        for (i, request) in reqs.into_iter().enumerate() {
+            let response = resps.next();
+            let host = request
+                .headers
+                .get("host")
+                .map(str::to_string)
+                .or_else(|| self.host.clone())
+                .unwrap_or_else(|| self.server.to_string());
+            let url = if request.target.starts_with("http") {
+                request.target.clone()
+            } else {
+                format!("https://{host}{}", request.target)
+            };
+            let req_start = req.time_at(request.start);
+            let req_end = req.time_at(request.end.saturating_sub(1).max(request.start));
+            let mut t = Timings {
+                started_us: req_start,
+                send_us: req_end.saturating_sub(req_start),
+                ..Timings::default()
+            };
+            if let Some(r) = &response {
+                let rs = resp.time_at(r.start);
+                let re = resp.time_at(r.end.saturating_sub(1).max(r.start));
+                t.wait_us = rs.saturating_sub(req_end);
+                t.receive_us = re.saturating_sub(rs.max(req_end));
+            }
+            let request_body = body::decode(request.headers.get("content-type"), &request.body.decoded);
+            let response_body =
+                response.as_ref().map(|r| body::decode(r.headers.get("content-type"), &r.body.decoded));
+            out.push(HttpExchange {
+                index: 0,
+                flow,
+                client: self.client,
+                server: self.server,
+                resolved_name: self.host.clone(),
+                url,
+                request,
+                response,
+                request_body,
+                response_body,
+                timings: t,
+                first_on_connection: i == 0,
+                secure: true,
+                attribution: Some(Attribution {
+                    pid: self.pid,
+                    tid: self.tid,
+                    process: self.process.clone(),
+                    package: self.package.clone(),
+                    library: self.library.clone(),
+                }),
+            });
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::NetworkAnalysis;
+
+    fn conv() -> TlsConversation {
+        TlsConversation {
+            client: "10.0.2.15:44000".parse().unwrap(),
+            server: "198.18.0.5:443".parse().unwrap(),
+            host: Some("api.esempio.test".into()),
+            pid: 4242,
+            tid: 4250,
+            process: "com.vetro.probe".into(),
+            package: Some("com.vetro.probe".into()),
+            library: "libssl (system)".into(),
+            messages: vec![
+                TlsMessage {
+                    at_us: 1000,
+                    to_server: true,
+                    data: b"POST /v1/eventi HTTP/1.1\r\nHost: api.esempio.test\r\nContent-Type: application/json\r\nContent-Length: 22\r\n\r\n{\"ciao\":\"mondo\",\"n\":1}".to_vec(),
+                },
+                TlsMessage {
+                    at_us: 2000,
+                    to_server: false,
+                    data: b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 12\r\n\r\n{\"ok\":true}\n".to_vec(),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn richiesta_https_in_chiaro() {
+        let x = conv().exchanges(7);
+        assert_eq!(x.len(), 1);
+        let e = &x[0];
+        assert!(e.secure);
+        assert_eq!(e.url, "https://api.esempio.test/v1/eventi");
+        assert_eq!(e.request.method, "POST");
+        assert_eq!(e.request.body.decoded, b"{\"ciao\":\"mondo\",\"n\":1}");
+        assert_eq!(e.status(), Some(200));
+        let a = e.attribution.as_ref().unwrap();
+        assert_eq!((a.pid, a.package.as_deref()), (4242, Some("com.vetro.probe")));
+        assert!(e.timings.wait_us > 0);
+    }
+
+    #[test]
+    fn si_unisce_alle_richieste_in_chiaro() {
+        let mut a = NetworkAnalysis::from_frames(&[]);
+        a.merge_tls(&[conv()]);
+        assert_eq!(a.http.len(), 1);
+        assert_eq!(a.requests()[0].url, "https://api.esempio.test/v1/eventi");
+        let har = a.to_har(&super::super::har::HarOptions::default());
+        assert!(har.contains("https://api.esempio.test/v1/eventi"), "{har}");
+        assert!(har.contains("com.vetro.probe"));
+    }
+}

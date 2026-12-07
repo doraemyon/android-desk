@@ -1,0 +1,10 @@
+[package]
+name = "vetro-snapshot"
+description = "Saving and restoring the machine state."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

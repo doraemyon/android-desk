@@ -1,0 +1,57 @@
+# init of the Vetro arm64 board, after Cuttlefish's init.cutf_cvm.rc.
+#
+# The screen stays on without anything here: VetroSettingsProviderOverlay
+# (and Cuttlefish's cuttlefish_overlay_settings_provider) set
+# def_stay_on_while_plugged_in, so the first boot writes
+# stay_on_while_plugged_in=1 (AC), and the health HAL reports AC power
+# (measured: `dumpsys power` mStayOn=true). init cannot run `settings` (no
+# domain transition to a shell command, even permissive), so the
+# `settings put ... 7` that used to be here never worked; the app also runs
+# `svc power stayon true` after adb connects (web/node/android.mjs).
+
+on early-init
+    # For boot logs comparable with QEMU (tools/aosp/compare).
+    write /dev/kmsg "VETRO: vetro_arm64 board init"
+
+on init
+    # SurfaceFlinger uses the HWC's present fences (the DRM commit's OUT_FENCE,
+    # guest/aosp/patches/device/generic/goldfish-opengl/0002) so it can turn
+    # hardware vsync off on an idle screen. Cuttlefish's init_graphics.vendor.rc
+    # sets this true at early-init; with true SurfaceFlinger keeps vsync on
+    # forever (VSyncReactor: "keep HWVSync on as long as we ignore present
+    # fences"): 75 onVsync binder calls a second on one emulated CPU.
+    setprop debug.sf.vsync_reactor_ignore_present_fences false
+
+on boot
+    # No proactive memory compaction and no watermark boosting: on one
+    # emulated CPU kcompactd took ~23% of the idle home screen's CPU
+    # (ADR 0037). Compaction still runs when an allocation needs it.
+    write /proc/sys/vm/compaction_proactiveness 0
+    write /proc/sys/vm/watermark_boost_factor 0
+
+on property:sys.boot_completed=1
+    # Level 2: after boot the console prints only messages below 4.
+    write /dev/kmsg "<2>VETRO: sys.boot_completed=1"
+
+# Cuttlefish services that without its host (vsock, /dev/hvcN, simulators)
+# exit or abort immediately and that init would restart every 5 s, with a tombstone
+# on every crash (on a slow emulated CPU they eat up most of the time) and
+# flags_health_check on every round. On the first restart they are stopped: they
+# remain startable on demand (servicemanager) but no longer loop.
+on property:init.svc.vendor.uwb_hal=restarting
+    stop vendor.uwb_hal
+
+on property:init.svc.vendor.threadnetwork_hal=restarting
+    stop vendor.threadnetwork_hal
+
+on property:init.svc.vendor.confirmationui_default=restarting
+    stop vendor.confirmationui_default
+
+on property:init.svc.nfc_hal_service=restarting
+    stop nfc_hal_service
+
+on property:init.svc.bt_socket=restarting
+    stop bt_socket
+
+on property:init.svc.seriallogging=restarting
+    stop seriallogging

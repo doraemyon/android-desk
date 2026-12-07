@@ -1,0 +1,8 @@
+# LTP tests that measure real time (tst_timer_test library): the oracle
+# (QEMU or native) gets them wrong if the host is loaded, so the harness
+# runs them alone, after the parallel phase. Vetro uses virtual time and
+# is not affected. In the Docker Desktop VM (macOS) they fail even
+# natively, because of the poor timer precision: a real arm64 host is needed.
+clock_nanosleep02
+futex_wait05
+nanosleep01

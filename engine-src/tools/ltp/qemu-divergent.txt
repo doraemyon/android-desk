@@ -1,0 +1,21 @@
+# LTP tests on which qemu-aarch64 (user mode) departs from the Linux kernel: for
+# these the oracle is the native run on an aarch64 Linux host (the CI linux
+# job); elsewhere they are skipped. Every entry is verified by comparing native
+# and QEMU in the same environment (as an unprivileged user).
+# Format: name  # native outcome / QEMU outcome: reason
+clone02          # native 2 TPASS / QEMU TFAIL: the emulated clone doesn't behave like the kernel's
+clone05          # native TPASS / QEMU TFAIL: same (CLONE_VFORK)
+clone08          # native 3 TPASS / QEMU none: CLONE_PARENT and *_SETTID emulated differently
+fcntl40          # native 3 TPASS / QEMU TFAIL: F_CREATED_QUERY not implemented in QEMU
+fcntl40_64       # like fcntl40
+futex_wait03     # native TPASS / QEMU TBROK: thread state in /proc differs under QEMU
+futex_waitv01    # native 9 TPASS / QEMU TCONF: futex_waitv (449) not implemented in QEMU
+futex_waitv02    # like futex_waitv01
+futex_waitv03    # like futex_waitv01
+getcwd01         # native 5 TPASS / QEMU TFAIL: getcwd with an invalid buffer
+kill11           # native 24 TPASS / QEMU TCONF: the harness starts QEMU with `ulimit -c 0` (the hard limit too)
+mmap08           # native TPASS / QEMU TFAIL: checks the length before the descriptor (EINVAL instead of EBADF)
+mmap17           # native TPASS / QEMU TFAIL: MAP_FIXED_NOREPLACE not honoured
+mmap20           # native TPASS / QEMU TFAIL: MAP_SHARED_VALIDATE with unknown flags gives EINVAL instead of EOPNOTSUPP
+mremap03         # native TPASS / QEMU TFAIL: mremap on an unmapped range
+waitpid01        # native 146 TPASS / QEMU TCONF: like kill11 (core dump)

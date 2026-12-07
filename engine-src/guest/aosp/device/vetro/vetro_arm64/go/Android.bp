@@ -1,0 +1,13 @@
+// Vetro "Go" profile (ADR 0037, low-RAM profile). In the vetro_arm64 Soong
+// namespace (the directory above).
+
+// Boot-time switch, installed on every Vetro product: with
+// androidboot.vetro.profile=go the low-RAM defaults apply to the regular
+// image too (see init.vetro-go.rc).
+prebuilt_etc {
+    name: "init.vetro-go.rc",
+    src: "init.vetro-go.rc",
+    sub_dir: "init",
+    vendor: true,
+}
+

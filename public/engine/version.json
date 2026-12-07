@@ -1,0 +1,12 @@
+{
+  "project": "Vetro",
+  "source": "https://github.com/1vcian/Vetro/tree/c636fa27069154620ced8bdb59333621b3d71832",
+  "commit": "c636fa27069154620ced8bdb59333621b3d71832",
+  "license": "AGPL-3.0-only",
+  "hashes": {
+    "wasm/vetro_wasm.wasm": "73befd50e79d70058d44b3fa2b54ecc4b5bed2f5971e7fe42b6b30392fa270b2",
+    "wasm/vetro_wasm_threads.wasm": "9f989b494392099badb710b4a402ed031cc9ea07f3593161ab61342c79b00b26",
+    "app/android-prebuilt.json": "c9ffaa281979af1c715d93b5987f54bfcbb68417b77531f46fad3378ccdbf691"
+  },
+  "build": "Compiled from included source with nightly-2026-09-15"
+}

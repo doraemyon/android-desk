@@ -1,0 +1,19 @@
+# kselftests that fail under QEMU too because of the guest environment, not
+# because of the CPU or the platform. The test tests/boot/tests/kselftest.rs requires
+# every other test in the selection to be ok or SKIP, and the result of all of them
+# to match QEMU. Format: group:test  # reason
+arm64:fp-ptrace                  # PTRACE_GETREGSET of FPSIMD: ENOSYS with this kernel configuration
+exec:execveat                    # 13 subcases out of 54 run `script` (#!/bin/bash): there is no bash, ENOENT
+exec:non-regular                 # 1 subcase out of 6 (S_IFLNK.exec_errno) fails under QEMU too
+exec:load_address.0x1000         # built static: the INTERP header the test looks for is missing
+exec:load_address.0x200000       # same as above
+exec:load_address.0x1000000      # same as above
+exec:load_address.static.0x1000  # SIGSEGV under QEMU too: the test uses -static-pie and our CC adds -static
+exec:load_address.static.0x200000 # same as above
+exec:load_address.static.0x1000000 # same as above
+exec:check-exec                  # 4 subcases out of 32 open a block device: ENXIO, the guest kernel has none
+exec:binfmt_script.py            # needs python3, missing from the initramfs
+exec:check-exec-tests.sh         # needs bash, missing from the initramfs
+mincore:mincore_selftest         # O_TMPFILE on the root (ramfs) not supported
+timers:mqueue-lat                # CONFIG_POSIX_MQUEUE disabled in the guest kernel
+timers:rtcpie                    # without CONFIG_HIGH_RES_TIMERS (HZ=100) the 16 Hz period is 70 ms instead of 62.5: same value under QEMU and Vetro

@@ -1,0 +1,94 @@
+// Modules of the Vetro arm64 board (docs/adr/0022-vetro-aosp-image.md).
+
+soong_namespace {
+}
+
+// Vetro's code and configuration: AGPL-3.0-only (the repository's LICENSE,
+// ADR 0055): legacy_notice with the notice next to it.
+package {
+    default_applicable_licenses: ["device_vetro_license"],
+}
+
+license {
+    name: "device_vetro_license",
+    visibility: [":__subpackages__"],
+    license_kinds: ["legacy_notice"],
+    license_text: ["LICENSE"],
+}
+
+prebuilt_etc {
+    name: "fstab.vetro",
+    src: "fstab.vetro",
+    vendor: true,
+}
+
+prebuilt_etc {
+    // Like Cuttlefish's fstab.cf.*.vendor_ramdisk (shared/config/Android.bp).
+    name: "fstab.vetro.vendor_ramdisk",
+    srcs: ["fstab.vetro"],
+    dsts: ["fstab.vetro"],
+    vendor_ramdisk: true,
+}
+
+// Trademarks (ADR 0030): static overlays in /product/overlay, resources only.
+
+runtime_resource_overlay {
+    // Default icon of the apps without one: no robot.
+    name: "VetroFrameworkOverlay",
+    product_specific: true,
+    manifest: "overlay/framework/AndroidManifest.xml",
+    resource_dirs: ["overlay/framework/res"],
+    // QuickSearchBox is the "Google" search widget that Launcher3 puts on the
+    // first page (it's the global search activity; the field uses
+    // hint_google). Without it Launcher3 shows its neutral bar ("Search",
+    // qsb_default_view). overrides removes it from the PRODUCT_PACKAGES
+    // inherited from handheld_product.mk (main.mk, module-overrides).
+    overrides: ["QuickSearchBox"],
+}
+
+runtime_resource_overlay {
+    // Package installer icon: no robot.
+    name: "VetroPackageInstallerOverlay",
+    product_specific: true,
+    manifest: "overlay/packageinstaller/AndroidManifest.xml",
+    resource_dirs: ["overlay/packageinstaller/res"],
+}
+
+runtime_resource_overlay {
+    // Browser2 icon (the WebView shell, the browser in Launcher3's hotseat):
+    // no robot.
+    name: "VetroBrowserOverlay",
+    product_specific: true,
+    manifest: "overlay/browser/AndroidManifest.xml",
+    resource_dirs: ["overlay/browser/res"],
+}
+
+runtime_resource_overlay {
+    // FallbackHome without the animated progress bar (ADR 0032).
+    name: "VetroSettingsOverlay",
+    product_specific: true,
+    manifest: "overlay/settings/AndroidManifest.xml",
+    resource_dirs: ["overlay/settings/res"],
+}
+
+
+runtime_resource_overlay {
+    // SettingsProvider defaults: screen on while powered, no auto-rotation
+    // (ADR 0040).
+    name: "VetroSettingsProviderOverlay",
+    product_specific: true,
+    manifest: "overlay/settingsprovider/AndroidManifest.xml",
+    resource_dirs: ["overlay/settingsprovider/res"],
+}
+
+prebuilt_etc {
+    // System apps that start in the "stopped" state at first boot except
+    // these (config_stopSystemPackagesByDefault): instead of AOSP's
+    // initial-package-stopped-states-aosp.xml, without Contacts and
+    // DocumentsUI, which otherwise ran from their boot receivers until
+    // opened (ADR 0043). Stopped apps still open normally.
+    name: "initial-package-stopped-states-vetro.xml",
+    src: "initial-package-stopped-states-vetro.xml",
+    product_specific: true,
+    sub_dir: "sysconfig",
+}

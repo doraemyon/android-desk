@@ -1,0 +1,18 @@
+[package]
+name = "vetro-jit"
+description = "Block translation from AArch64 to WASM modules."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vetro-cpu = { path = "../vetro-cpu" }
+vetro-mmu = { path = "../vetro-mmu" }
+
+[dev-dependencies]
+# Tests only: validates the generated modules.
+wasmparser = "0.259"

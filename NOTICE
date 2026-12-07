@@ -1,0 +1,26 @@
+Android Desk
+Copyright (c) 2026 doraemyon — workspace UI, Cloudflare integration and modifications.
+
+Required Notice: Copyright (c) 2026 Lucian Medrihan (https://github.com/1vcian/Vetro)
+
+Android Desk is a modified distribution based on Vetro commit
+c636fa27069154620ced8bdb59333621b3d71832 (2026-12-07 import).
+Vetro and this combined distribution are licensed under AGPL-3.0-only.
+Original Vetro notices and third-party licences are preserved in
+engine-src/NOTICE, engine-src/LICENSE and public/engine/NOTICE.
+
+Changes made on 2026-12-07:
+- Korean interface and browser APK library, with a 512 MiB per-file limit.
+- Cloudflare Workers static hosting, D1 metadata and isolated browser libraries.
+- Same-origin Android artifact transport, preserving range requests and hashes.
+- Cloudflare socket/WebSocket adapter for installation-free guest networking.
+- Engine bridge for APK installation, navigation, screenshots and saving.
+- Source-based single-core and multi-core WebAssembly build scripts.
+
+Complete corresponding application and engine source, build scripts and licence:
+https://github.com/doraemyon/android-desk
+The web interface links directly to this source repository.
+
+Android images and catalog apps retain their respective licences. Exact guest
+kernel sources and image manifests are linked in THIRD_PARTY.md. Android is a
+trademark of Google LLC. This project is independent of Google and Vetro.

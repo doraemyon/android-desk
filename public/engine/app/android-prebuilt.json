@@ -1,0 +1,9 @@
+{
+  "manifest": "/system/aosp/android-15.0.0_r36-BP1A.250505.005.D1-c60d1ad/manifest.json",
+  "profile": "light",
+  "gpu": "webgl",
+  "key": "d2f9ad081a915cdd992c72d783565056",
+  "size": 725472366,
+  "sha256": "3a934759ecdd8580e9251ebb217c9faf6f8446672d8f54dd01b79c6762ddfc94",
+  "url": "/system/aosp/android-15.0.0_r36-BP1A.250505.005.D1-c60d1ad/snapshots/d2f9ad081a915cdd992c72d783565056.snap"
+}

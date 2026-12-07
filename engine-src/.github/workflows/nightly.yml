@@ -1,0 +1,353 @@
+name: nightly
+
+on:
+  # Paused on 2026-10-10 with the project: no scheduled runs, by hand only.
+  # To resume, restore the schedule (nightly "0 2 * * *"; Sundays "0 4 * * 0"
+  # also runs the Android cold boot, ADR 0031).
+  workflow_dispatch:
+    inputs:
+      cold:
+        description: "Also run the Android cold boot in Chrome (hours)"
+        type: boolean
+        default: false
+  # On demand from git alone: pushing a branch named android-run/<anything>
+  # runs the Android jobs (from the prebuilt snapshot, and online) on that
+  # commit. No differential run, no cold boot. Delete the branch afterwards.
+  push:
+    branches: ["android-run/**", "android-snapshot/**"]
+
+env:
+  CARGO_TERM_COLOR: always
+  VETRO_REQUIRE_ORACLE: "1"
+
+jobs:
+  differential:
+    if: github.event_name != 'push' && github.event.schedule != '0 4 * * 0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
+      - uses: Swatinem/rust-cache@v2
+      # Random programs with new seeds every night (ADR 0006); a failed case
+      # is reproduced with VETRO_DIFF_SEED=<seed> VETRO_DIFF_CASES=1.
+      - run: cargo test --release -p vetro-diff -p vetro-isa-tests
+        env:
+          VETRO_DIFF_CASES: "20000"
+          VETRO_DIFF_SEED: "${{ github.run_number }}000000"
+
+  # M5/M6 exit criteria with Vetro's AOSP image in headless Chrome (ADR 0031):
+  # the image from R2 (public), the app served on port 8080 (allowed by the
+  # bucket's CORS). Every night: first start from the prebuilt snapshot at the
+  # home screen (found by the key of the vetro-wasm built here, downloaded,
+  # verified, restored), adb, the test APK installed through the page and
+  # opened, a real click that changes the app's colour; then a second start
+  # from OPFS (first frame in under 15 s) and three taps with the time from
+  # the press to the app's redraw. The app's default device profile (light,
+  # ADR 0039). It fails if R2 has no prebuilt snapshot for this vetro-wasm
+  # and profile: regenerate it (tools/aosp/prebuilt-snapshot.mjs
+  # --profile=light, upload-snapshot.sh).
+  android:
+    if: github.event.schedule != '0 4 * * 0' && !startsWith(github.ref, 'refs/heads/android-snapshot/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: cargo build --release --target wasm32-unknown-unknown -p vetro-wasm
+      # The threads build too: with several cores (the default where the page is
+      # isolated) the page loads vetro_wasm_threads.wasm, and a 404 there is a CompileError.
+      - run: tools/wasm-threads.sh
+      - name: Test APK (Android SDK of the runner)
+        run: |
+          plat=$(ls "$ANDROID_HOME/platforms" | sort -V | tail -1)
+          bt=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+          VETRO_ANDROID_PLATFORM="$plat" VETRO_ANDROID_BUILD_TOOLS="$bt" tests/apps/tocco/build.sh
+          VETRO_ANDROID_PLATFORM="$plat" VETRO_ANDROID_BUILD_TOOLS="$bt" tests/apps/webpage/build.sh
+      - name: Prebuilt snapshot for this vetro-wasm
+        run: node tools/aosp/prebuilt-key.mjs --require
+      - name: Android in Chrome from the prebuilt snapshot
+        run: |
+          set -o pipefail
+          manifest=$(node -e "import('./web/node/android.mjs').then((m) => console.log(m.DEFAULT_MANIFEST))")
+          VETRO_ANDROID_MANIFEST="$manifest" node tests/web/android-chrome.mjs 2>&1 | tee android.log
+        env:
+          VETRO_ANDROID: "1"
+          VETRO_ANDROID_PREBUILT: "1"
+          VETRO_WEB_PORT: "8080"
+          # M6's criterion is enforced: the second start's first frame in
+          # under 15 s (3.6 s on the runner with image bd09e2f, 2026-09-27).
+      - if: always()
+        run: |
+          [ -f target/aosp/chrome-measurements.json ] && echo "::notice title=Android measurements::$(tr -d '\n' < target/aosp/chrome-measurements.json | cut -c1-3000)" || true
+          if [ -s android.log ]; then
+            # One notice (a step shows at most ten): the lines that matter.
+            echo "::notice title=Android::$(grep -E '^(first start|second start|APK installed|touch received|snapshot after|adb ready|taps after|navigation keys|GL error checks|graphics capture)' android.log | awk '{gsub(/%/, "%25"); gsub(/\r/, ""); printf "%s%%0A", $0}')" || true
+          fi
+      - if: failure()
+        run: |
+          [ -s android.log ] && echo "::error title=android.log::$(grep -vE '^\s*$' android.log | tail -n 60 | awk '{gsub(/%/, "%25"); gsub(/\r/, ""); printf "%s%%0A", $0}')" || true
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-screens
+          path: |
+            target/aosp/*.png
+            target/aosp/chrome-measurements.json
+            target/aosp/*.vglcap.gz
+          if-no-files-found: ignore
+
+  # Android online (ADR 0048), in headless Chrome: the app with the Node
+  # gateway (relay/src/node.mjs) started by the test on the runner, on the
+  # real internet. From the prebuilt snapshot: the uplink goes online, the
+  # browser app shows https://example.com/ (DNS and HTTPS through the
+  # gateway, the page's text on the screen), a catalog app is installed and
+  # makes a real HTTPS request. The image, the snapshot and the catalog come
+  # from R2 through the test's same-origin proxy (any port). The same path
+  # once more through Vetro Connect (relay/py/connect.py, ADR 0050), the
+  # gateway users run: the system's Python, no dependencies.
+  android-online:
+    if: github.event.schedule != '0 4 * * 0' && !startsWith(github.ref, 'refs/heads/android-snapshot/')
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        gateway: [node, python]
+    # The run that passed took 7 minutes; four others waited on a step until
+    # they were cancelled (which step: the notices below, also when cancelled).
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: cargo build --release --target wasm32-unknown-unknown -p vetro-wasm
+      # The threads build too: with several cores (the default where the page is
+      # isolated) the page loads vetro_wasm_threads.wasm, and a 404 there is a CompileError.
+      - run: tools/wasm-threads.sh
+      # The Node gateway's only dependency (ws, pinned in relay/package-lock.json).
+      - run: npm ci --prefix relay --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Prebuilt snapshot for this vetro-wasm
+        run: node tools/aosp/prebuilt-key.mjs --require
+      - name: Android online in Chrome through the ${{ matrix.gateway }} gateway
+        run: |
+          set -o pipefail
+          node tests/web/android-online.mjs 2>&1 | tee android-online.log
+        env:
+          VETRO_ANDROID: "1"
+          VETRO_GATEWAY: ${{ matrix.gateway }}
+      - if: always()
+        run: |
+          [ -f target/aosp/online-measurements.json ] && echo "::notice title=Android online measurements (${{ matrix.gateway }})::$(tr -d '\n' < target/aosp/online-measurements.json | cut -c1-3000)" || true
+          if [ -s android-online.log ]; then
+            grep -E '^(ready|adb ready|browser:|gateway:|[a-z0-9-]+: (installed|HTTPS|no request))' android-online.log | head -n 10 | sed 's/^/::notice title=Android online (${{ matrix.gateway }})::/' || true
+            grep -q '^diag ' android-online.log && echo "::error title=What the guest showed (${{ matrix.gateway }})::$(grep '^diag ' android-online.log | head -n 90 | awk '{gsub(/%/, "%25"); gsub(/\r/, ""); printf "%s%%0A", $0}')" || true
+          fi
+      - if: failure() || cancelled()
+        run: |
+          [ -s android-online.log ] && echo "::error title=android-online.log (${{ matrix.gateway }})::$(grep -vE '^\s*$' android-online.log | tail -n 60 | awk '{gsub(/%/, "%25"); gsub(/\r/, ""); printf "%s%%0A", $0}')" || true
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-online-${{ matrix.gateway }}
+          path: |
+            target/aosp/online-*.png
+            target/aosp/online-measurements.json
+          if-no-files-found: ignore
+
+  # The owner's path with its measurements (tools/aosp/live-path.mjs), on the
+  # app built here, from the prebuilt snapshot, with the accelerated graphics
+  # (WebGL2 on Chrome's own SwiftShader: the runner has no GPU): taps, the app
+  # drawer, Settings, Home, a catalog app installed and opened. Per action
+  # the times and the guest's MIPS, and a Worker CPU profile of the first 30 s
+  # of the drawer, Settings and the app's opening. The summary is in the
+  # notices (readable without signing in), everything else in the artifact.
+  # Measurements only: slow is not red, a path that does not finish is.
+  live-path:
+    if: github.event.schedule != '0 4 * * 0' && !startsWith(github.ref, 'refs/heads/android-snapshot/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    # One job per variant of the app's address (measurement knobs such as
+    # &jitthreshold=256) and of live-path's arguments (`args`, e.g. a
+    # `--setup` command run with adb before the path): an experiment is a branch android-run/<name> whose
+    # commit lists its variants here; main keeps the default alone.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default
+            query: ""
+            args: ""
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: cargo build --release --target wasm32-unknown-unknown -p vetro-wasm
+      # The threads build too: with several cores (the default where the page is
+      # isolated) the page loads vetro_wasm_threads.wasm, and a 404 there is a CompileError.
+      - run: tools/wasm-threads.sh
+      - name: Prebuilt snapshot for this vetro-wasm
+        run: node tools/aosp/prebuilt-key.mjs --require
+      - name: The live path in Chrome
+        run: |
+          set -o pipefail
+          node tools/web-serve.mjs --port 8080 > web-serve.log 2>&1 &
+          sleep 2
+          # Region counters without the class profile, where the build has them (ADR 0049).
+          extra=""
+          grep -q -- "--jit-count" tools/aosp/live-path.mjs && extra="--jit-count"
+          # The guest's CPU per process and its log across the install and the opening.
+          grep -q -- "--guest-phases" tools/aosp/live-path.mjs && extra="$extra --guest-phases"
+          node tools/aosp/live-path.mjs --url "http://127.0.0.1:8080/app/?os=android${{ matrix.query }}" --webgl $extra ${{ matrix.args }} \
+            --cpu-profile-actions 30 --minutes 12 --profile "$RUNNER_TEMP/live-profile" --out target/aosp/live 2>&1 | tee live-path.log
+      - if: always()
+        run: |
+          f=target/aosp/live/measurements-first.json
+          [ -f "$f" ] || exit 0
+          notice() { echo "::notice title=$1::$(awk '{gsub(/%/, "%25"); gsub(/\r/, ""); printf "%s%%0A", $0}')"; }
+          node tools/aosp/live-summary.mjs "$f" actions | notice "live path (${{ matrix.name }})"
+          node tools/aosp/live-summary.mjs "$f" profiles | notice "live path profiles (${{ matrix.name }})"
+      # The guest's CPU per process and its log (--guest-phases): longer than
+      # one notice (4096 characters), so in parts; at most 10 notices a step.
+      - if: always()
+        run: |
+          f=target/aosp/live/measurements-first.json
+          [ -f "$f" ] || exit 0
+          notices() { awk -v t="$1" 'function flush() { if (buf != "" && n < 5) printf "::notice title=%s %d::%s\n", t, ++n, buf; buf = "" }
+            { gsub(/\r/, ""); gsub(/%/, "%25"); line = $0 "%0A"; if (length(buf) + length(line) > 3900) flush(); buf = buf line } END { flush() }'; }
+          node tools/aosp/live-summary.mjs "$f" guest | notices "live path guest (${{ matrix.name }})"
+          node tools/aosp/live-summary.mjs "$f" guestlog | notices "live path guest log (${{ matrix.name }})"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: live-path-${{ matrix.name }}
+          path: |
+            target/aosp/live/*.json
+            target/aosp/live/*.png
+            target/aosp/live/*.cpuprofile
+            live-path.log
+          if-no-files-found: ignore
+
+  # The first boot from scratch to the home screen in Chrome: about 45 minutes
+  # on an Apple silicon Mac, several times that on a hosted runner (ADR 0031):
+  # weekly (Sundays) and by hand, not every night.
+  android-cold:
+    if: github.event.schedule == '0 4 * * 0' || inputs.cold
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: cargo build --release --target wasm32-unknown-unknown -p vetro-wasm
+      # The threads build too: with several cores (the default where the page is
+      # isolated) the page loads vetro_wasm_threads.wasm, and a 404 there is a CompileError.
+      - run: tools/wasm-threads.sh
+      - name: Test APK (Android SDK of the runner)
+        run: |
+          plat=$(ls "$ANDROID_HOME/platforms" | sort -V | tail -1)
+          bt=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+          VETRO_ANDROID_PLATFORM="$plat" VETRO_ANDROID_BUILD_TOOLS="$bt" tests/apps/tocco/build.sh
+          VETRO_ANDROID_PLATFORM="$plat" VETRO_ANDROID_BUILD_TOOLS="$bt" tests/apps/webpage/build.sh
+      - name: Android cold boot in Chrome, then the second start
+        run: |
+          set -o pipefail
+          manifest=$(node -e "import('./web/node/android.mjs').then((m) => console.log(m.DEFAULT_MANIFEST))")
+          VETRO_ANDROID_MANIFEST="$manifest" node tests/web/android-chrome.mjs 2>&1 | tee android-cold.log
+        env:
+          VETRO_ANDROID: "1"
+          VETRO_WEB_PORT: "8080"
+          VETRO_ANDROID_SLOW: "1"
+          VETRO_ANDROID_BOOT_MINUTES: "300"
+      - if: always()
+        run: |
+          if [ -s android-cold.log ]; then
+            # At most 10 notices per step: the phases are in chrome-measurements.json.
+            grep -E '^(boot finished|home screen drawn|snapshot|second start|APK installed|touch received)' android-cold.log | sed 's/^/::notice title=Android cold boot::/' || true
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-cold
+          path: |
+            target/aosp/*.png
+            target/aosp/chrome-measurements.json
+          if-no-files-found: ignore
+
+  # A prebuilt snapshot for a device profile (ADR 0031, 0052) made on a hosted
+  # runner when the build VM is off: pushing android-snapshot/<profile> (or
+  # android-snapshot/<profile>--<app>: that catalog app installed and open,
+  # published with VETRO_SNAPSHOT_APP=<app>; or android-snapshot/<profile>--<a>,<b>:
+  # a shared snapshot, those apps opened in that order, the last one in front,
+  # published with VETRO_SNAPSHOT_APP=<folder>, ADR 0052 amendment of
+  # 2026-12-03; a branch-only commit may add
+  # .github/android-snapshot.args, e.g. "--app-only" or "--apk=URL") cold
+  # boots that starter profile in headless Chrome (tools/aosp/prebuilt-chrome.mjs:
+  # settle, warm-up, compaction; the 4-core machine with cores 1-3 parked
+  # before the save, ADR 0074) and attaches <key>.snap, <key>.json and
+  # <key>.jit (the JIT hint, ADR 0064) to a draft release
+  # `snapshot-<profile>-<key>` (not public: the phones' public home is the
+  # image release, ADR 0073). The owner downloads them and
+  # publishes them on R2 with tools/aosp/upload-snapshot.sh (no R2 credentials
+  # in CI). Delete the branch afterwards.
+  android-snapshot:
+    if: startsWith(github.ref, 'refs/heads/android-snapshot/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: cargo build --release --target wasm32-unknown-unknown -p vetro-wasm
+      # The threads build: the phone boots with its 4 cores in parallel (ADR 0042, 0074).
+      - run: tools/wasm-threads.sh
+      - name: Cold boot in Chrome and the snapshot
+        run: |
+          set -o pipefail
+          name="${GITHUB_REF#refs/heads/android-snapshot/}"
+          profile="${name%%--*}"
+          app=""; [ "$name" != "$profile" ] && app="--app=${name#*--}"
+          # A branch-only commit can add options (--apk=URL --app-only --site=URL).
+          extra=""; [ -f .github/android-snapshot.args ] && extra=$(cat .github/android-snapshot.args)
+          node --max-old-space-size=8192 tools/aosp/prebuilt-chrome.mjs --profile="$profile" --cpus=4 --park $app $extra --settle=1800 --warm --minutes=320 2>&1 | tee snapshot.log
+      - name: Draft release with the snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="${GITHUB_REF#refs/heads/android-snapshot/}"
+          info=$(ls target/aosp/prebuilt-chrome/*.json)
+          key=$(basename "$info" .json)
+          # A shared snapshot's apps are comma-separated: not in a tag.
+          tag=$(printf '%s' "$name" | tr ',' '_')
+          gh release create "snapshot-$tag-$key-$GITHUB_RUN_ID" --draft --target "$GITHUB_SHA" \
+            --title "Prebuilt snapshot: $name ($key)" \
+            --notes "Made by the android-snapshot job for upload to R2 (tools/aosp/upload-snapshot.sh). Not a Vetro release." \
+            "$info" "${info%.json}.snap" $(ls "${info%.json}.jit" 2>/dev/null)
+          echo "::notice title=Prebuilt snapshot::$name $key $(wc -c < "${info%.json}.snap") bytes"
+      - if: always()
+        run: |
+          [ -s snapshot.log ] && echo "::notice title=snapshot.log::$(grep -vE '^\s*$' snapshot.log | tail -n 40 | awk '{gsub(/%/, "%25"); gsub(/\r/, ""); printf "%s%%0A", $0}')" || true
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-snapshot
+          path: target/aosp/prebuilt-chrome/*.png
+          if-no-files-found: ignore

@@ -1,0 +1,10 @@
+[package]
+name = "vetro-analysis"
+description = "Hooks, syscall/Binder/TLS decoders, trace format."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

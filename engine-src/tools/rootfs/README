@@ -1,0 +1,2 @@
+Minimal guest sysroot for the tests (used as `qemu -L` by Vetro and by QEMU):
+only the /etc files that the libraries read.

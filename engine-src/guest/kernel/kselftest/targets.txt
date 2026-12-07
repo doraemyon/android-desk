@@ -1,0 +1,12 @@
+# Guest kernel kselftest groups run in the guest (M3). They are built
+# statically with glibc (tools/guest-kernel/kselftest.sh) and run under QEMU
+# and under Vetro: the result of every test must match (tests/boot).
+arm64
+exec
+futex
+kcmp
+membarrier
+mincore
+signal
+size
+timers

@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vetro live demo</title>
+  <meta name="description" content="Try an Android app in a real phone that runs in this browser tab, emulated by Vetro, and put the same phone on your own site with one iframe.">
+  <meta property="og:title" content="Vetro live demo">
+  <meta property="og:description" content="An Android app in a real phone, running in your browser tab. One iframe puts it on your site.">
+  <meta property="og:image" content="../app/icons/icon-512.png">
+  <meta name="theme-color" content="#0a0e14">
+  <link rel="icon" type="image/png" sizes="32x32" href="../app/icons/icon-32.png">
+  <link rel="apple-touch-icon" href="../app/icons/icon-180.png">
+  <!-- The live demo (ADR 0052): the embedded phone as other sites use it,
+       started on request (the first start downloads the phone), with the
+       snippet to embed it. Nothing from another site, like the landing page. -->
+  <style>
+    :root {
+      --bg: #0a0e14; --panel: #121923; --line: #223042; --line-soft: #1a2433;
+      --fg: #eaf1f9; --muted: #a4b2c4; --dim: #7c8a9c;
+      --cyan: #7fe3ff; --blue: #6aa8ff; --violet: #a58bff;
+      --grad: linear-gradient(95deg, var(--cyan) 0%, var(--blue) 50%, var(--violet) 100%);
+      --ease: cubic-bezier(.2, .7, .2, 1);
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg);
+      font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      background-image:
+        radial-gradient(50% 60% at 85% 0%, rgba(165, 139, 255, .14), transparent 62%),
+        radial-gradient(45% 55% at 5% 10%, rgba(127, 227, 255, .11), transparent 60%);
+    }
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { color: var(--cyan); }
+    :focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; border-radius: 6px; }
+    code, pre { font: .86rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .wrap { width: 100%; max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+
+    header { border-bottom: 1px solid var(--line-soft); }
+    .nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--fg); font-weight: 750; font-size: 1.1rem; }
+    .brand:hover { color: var(--fg); }
+    .brand img { border-radius: 8px; }
+    .links { display: flex; gap: 8px; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      border: 1px solid var(--line); border-radius: 11px; padding: 10px 17px;
+      background: rgba(22, 31, 43, .7); color: var(--fg); font: inherit; font-size: .93rem; font-weight: 650;
+      cursor: pointer; transition: border-color .2s var(--ease), box-shadow .25s var(--ease), transform .2s var(--ease);
+    }
+    .btn:hover { border-color: var(--blue); color: var(--fg); }
+    .btn.primary { border-color: transparent; background: var(--grad); color: #06121f; box-shadow: 0 12px 34px -14px rgba(106, 168, 255, .75); }
+    .btn.primary:hover { color: #06121f; transform: translateY(-1px); }
+
+    main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 56px; align-items: center; padding-top: 40px; padding-bottom: 56px; }
+
+    /* The phone: the embed frame at its natural size (360 x 680) in a bezel.
+       When the phone turns its screen (ADR 0081, on by default) it says so
+       (vetro:screen) and the frame takes the turned shape: --sw x --sh, the
+       screen's long side 640 pixels, plus the 40-pixel strip. */
+    .phone {
+      position: relative; width: calc(var(--sw, 360px) + 24px); padding: 12px; border-radius: 40px;
+      transition: width .25s ease;
+      background: #05080c; border: 1px solid #2a3442;
+      box-shadow: 0 0 0 5px #10161f, 0 40px 90px -40px rgba(0, 0, 0, .95), 0 30px 80px -50px rgba(106, 168, 255, .6);
+    }
+    .screen { position: relative; width: var(--sw, 360px); height: var(--sh, 680px); border-radius: 28px; overflow: hidden; background: #000; transition: width .25s ease, height .25s ease; }
+    .screen iframe { display: block; width: 100%; height: 100%; border: 0; }
+    .poster {
+      position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 16px; padding: 28px; text-align: center; background: linear-gradient(180deg, #0f1622, #080c12);
+    }
+    .poster img { border-radius: 14px; }
+    .poster p { margin: 0; color: var(--muted); font-size: .9rem; }
+    .poster p.warn { color: #ffd479; font-weight: 600; }
+
+    .kicker { color: var(--cyan); font-size: .76rem; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; }
+    h1 { margin: 10px 0 0; font-size: clamp(2.1rem, 4.6vw, 3.3rem); font-weight: 820; letter-spacing: -1.2px; line-height: 1.06; }
+    h1 .g { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .lede { color: var(--muted); font-size: 1.06rem; max-width: 36rem; margin: 18px 0 24px; }
+    .lede b { color: var(--fg); font-weight: 600; }
+    h2 { margin: 34px 0 10px; font-size: 1.1rem; }
+    .apps { display: flex; flex-wrap: wrap; gap: 8px; }
+    .apps button[aria-pressed="true"] { border-color: var(--cyan); box-shadow: inset 0 0 0 1px var(--cyan); }
+    .cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+    .snippet { border: 1px solid var(--line); border-radius: 12px; background: #060a10; overflow: hidden; }
+    .snippet-bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line-soft); color: var(--dim); font-size: .8rem; }
+    .snippet-bar .btn { padding: 5px 12px; font-size: .8rem; }
+    .snippet pre { margin: 0; padding: 14px 16px; overflow-x: auto; white-space: pre; color: var(--cyan); }
+    .fine { color: var(--dim); font-size: .87rem; margin: 12px 0 0; max-width: 36rem; }
+
+    footer { border-top: 1px solid var(--line-soft); color: var(--dim); font-size: .86rem; }
+    footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding-top: 20px; padding-bottom: 24px; }
+    footer nav { display: flex; flex-wrap: wrap; gap: 18px; }
+
+    @media (max-width: 900px) {
+      main { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 36px; padding-top: 28px; }
+      main > div:last-child { width: 100%; }
+    }
+    @media (max-width: 420px) {
+      .phone { width: 100%; padding: 8px; border-radius: 30px; }
+      .screen { width: 100%; height: auto; aspect-ratio: var(--sr, 360 / 680); border-radius: 22px; }
+      .links .label { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav wrap">
+      <a class="brand" href="../"><img src="../app/icons/icon-64.png" alt="" width="30" height="30">Vetro</a>
+      <nav class="links" aria-label="Vetro">
+        <a class="btn" href="https://github.com/1vcian/Vetro" rel="noopener" aria-label="Source code on GitHub"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span class="label">Source</span></a>
+        <a class="btn" href="../">About Vetro</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="phone">
+      <div class="screen">
+        <iframe id="live" title="Live Android phone, emulated by Vetro" allow="fullscreen" hidden></iframe>
+        <div class="poster" id="poster">
+          <img src="../app/icons/icon-64.png" alt="" width="56" height="56">
+          <p class="warn" id="warn" role="alert" hidden></p>
+          <button class="btn primary" id="start" type="button">Start the phone</button>
+          <p>The first start downloads the phone once (about 0.7 GB). Desktop Chrome or Edge with 8 GB of memory.</p>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <span class="kicker">Live demo</span>
+      <h1>An Android app, <span class="g">live in this page</span>.</h1>
+      <p class="lede">This is a real phone system: Vetro's build of AOSP 15, emulated by <b>Vetro</b> on an ARM64 processor that runs in your browser tab. Nothing runs on a server, and what you do stays in your browser.</p>
+
+      <h2>Pick an app</h2>
+      <div class="apps" id="apps">
+        <button class="btn" type="button" data-app="" aria-pressed="true">Home screen</button>
+        <button class="btn" type="button" data-app="minesweeper" aria-pressed="false">Minesweeper</button>
+        <button class="btn" type="button" data-app="flowit" aria-pressed="false">Flowit</button>
+      </div>
+      <p class="fine">Minesweeper and Flowit are already installed and running in this phone: the buttons switch between them. The phone is saved in your browser: next time it resumes in seconds.</p>
+
+      <h2>Put it on your site</h2>
+      <div class="snippet">
+        <div class="snippet-bar"><span>HTML</span><button class="btn" id="copy" type="button">Copy</button></div>
+        <pre id="snippet"></pre>
+      </div>
+      <p class="fine">One iframe, nothing to host. <a href="../docs/embedding.html">How embedding works</a> · free for any site; Vetro is open source (<a href="https://github.com/1vcian/Vetro/blob/main/LICENSE" rel="noopener">AGPL-3.0</a>).</p>
+
+      <div class="cta">
+        <a class="btn primary" href="../app/">Open the full Vetro</a>
+        <a class="btn" href="https://github.com/1vcian/Vetro" rel="noopener">Star it on GitHub</a>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Vetro: a full ARM64 system emulator in Rust and WebAssembly. Not affiliated with Google; Android is a trademark of Google LLC.</span>
+      <nav aria-label="Links">
+        <a href="../">Home</a>
+        <a href="../docs/">User guide</a>
+        <a href="https://github.com/1vcian/Vetro" rel="noopener">Source code</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script>
+    // The embed address for the chosen app; the frame loads only on request.
+    // This page always asks for the shared demo phone (`demo=1`: Minesweeper
+    // and Flowit running, at the home screen when no app is chosen, ADR 0052);
+    // the snippet is what other sites use (a plain phone without an app).
+    const site = new URL('../', location.href);
+    // `?rotate=` on this page is passed to the phone (ADR 0081: the phone
+    // follows its screen's rotation by default; `?rotate=0` turns it off).
+    const rotate = new URLSearchParams(location.search).get('rotate');
+    const embedUrl = (app) => new URL('app/?embed=1' + (app ? '&app=' + app : '&demo=1') + (rotate && /^\w+$/.test(rotate) ? '&rotate=' + rotate : ''), site).href;
+    const publicUrl = (app) => 'https://1vcian.me/Vetro/app/?embed=1' + (app ? '&app=' + app : '');
+    const frame = document.getElementById('live');
+    let app = '';
+    // The embed protocol (docs/user/embedding.md): requests go to the phone
+    // once it said `vetro:ready`; until then only the last one is kept. An
+    // older app that never says it gets them shortly after the frame loaded.
+    let ready = false;
+    let pending = null;
+    function send(msg) {
+      if (ready) frame.contentWindow.postMessage(msg, site.origin);
+      else pending = msg;
+    }
+    function flush() {
+      ready = true;
+      if (pending) frame.contentWindow.postMessage(pending, site.origin);
+      pending = null;
+    }
+    addEventListener('message', (e) => {
+      if (e.source !== frame.contentWindow || e.origin !== site.origin) return;
+      if (e.data?.type === 'vetro:ready') flush();
+      if (e.data?.type === 'vetro:screen') turn(e.data);
+    });
+    /**
+     * The phone's screen as shown (vetro:screen, docs/user/embedding.md): the
+     * frame takes its shape, the long side 640 pixels, plus the 40-pixel strip.
+     */
+    function turn({ width, height }) {
+      if (!(width > 0 && height > 0)) return;
+      const long = 640;
+      const [sw, sh] = width > height ? [long, Math.round(long * height / width)] : [Math.round(long * width / height), long];
+      const phone = document.querySelector('.phone');
+      phone.style.setProperty('--sw', `${sw}px`);
+      phone.style.setProperty('--sh', `${sh + 40}px`);
+      phone.style.setProperty('--sr', `${sw} / ${sh + 40}`);
+      phone.dataset.screen = width > height ? 'landscape' : 'portrait';
+    }
+    frame.addEventListener('load', () => {
+      if (frame.src) setTimeout(() => { if (!ready) flush(); }, 1000);
+    });
+    function show() {
+      document.getElementById('snippet').textContent =
+        `<iframe src="${publicUrl(app)}"\n        title="Try the app" allow="fullscreen"\n        style="width: 360px; height: 680px; border: 0"></iframe>`;
+      for (const b of document.querySelectorAll('#apps button')) b.setAttribute('aria-pressed', String(b.dataset.app === app));
+      // The running phone switches apps itself (vetro:open-app): reloading
+      // it would restore the saved phone and start over.
+      if (!frame.hidden) send(app ? { type: 'vetro:open-app', app } : { type: 'vetro:home' });
+    }
+    // Before the 0.7 GB download, not after it: a phone or tablet, or a
+    // computer that reports less than 8 GB of memory, is told first.
+    const fewGB = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory < 8;
+    // An iPad's Safari says "Macintosh" by default (desktop-class browsing):
+    // a Mac has no touch screen, an iPad has.
+    const ipad = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+    const mobile = navigator.userAgentData?.mobile === true || /Mobi|Android|iPhone|iPad/.test(navigator.userAgent) || ipad;
+    if (mobile || fewGB) {
+      const warn = document.getElementById('warn');
+      warn.textContent = mobile
+        ? 'Phones and tablets are not supported: the phone needs a desktop computer with Chrome or Edge and 8 GB of memory. Starting it here downloads about 0.7 GB and will probably fail.'
+        : `This computer reports about ${navigator.deviceMemory} GB of memory; the phone needs 8 GB and may not start. Starting it downloads about 0.7 GB.`;
+      warn.hidden = false;
+      document.getElementById('start').textContent = 'Start anyway';
+    }
+    document.getElementById('start').onclick = () => {
+      frame.hidden = false;
+      document.getElementById('poster').hidden = true;
+      ready = false;
+      pending = null;
+      frame.src = embedUrl(app);
+      frame.focus();
+    };
+    for (const b of document.querySelectorAll('#apps button')) b.onclick = () => { app = b.dataset.app; show(); };
+    document.getElementById('copy').onclick = async (e) => {
+      try {
+        await navigator.clipboard.writeText(document.getElementById('snippet').textContent);
+        e.target.textContent = 'Copied';
+      } catch { e.target.textContent = 'Select and copy'; }
+      setTimeout(() => { e.target.textContent = 'Copy'; }, 1800);
+    };
+    show();
+  </script>
+</body>
+</html>

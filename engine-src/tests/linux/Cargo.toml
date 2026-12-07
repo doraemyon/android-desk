@@ -1,0 +1,15 @@
+[package]
+name = "vetro-linux-tests"
+description = "Differential tests of Linux arm64 binaries (BusyBox, C programs, LTP) against QEMU."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vetro-cli = { path = "../../crates/vetro-cli" }
+vetro-diff = { path = "../diff" }
+libc = "0.2"

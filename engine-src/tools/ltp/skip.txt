@@ -1,0 +1,3 @@
+# LTP tests built but excluded from the comparison, with the reason.
+# Format: name  # reason
+fork14      # 16384 1 GiB mmaps and as many forks: Vetro limits the mapped space to 16 GiB (MAX_TOTAL) and goes TCONF, QEMU times out; natively it passes
