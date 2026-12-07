@@ -4,7 +4,7 @@ import { systemAsset } from './system.mjs';
 import { authenticated, authRoute, publicAsset } from './auth.mjs';
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
-const defaults = { cpus: 'auto', profile: 'phone-light', theme: 'light', display: 'galaxy-s26', quality: 'fast', orientation: 'natural' };
+const defaults = { cpus: 'auto', profile: 'phone-light', theme: 'dark', display: 'galaxy-s26', quality: 'fast', orientation: 'natural' };
 const encoder = new TextEncoder();
 async function ownerFor(request) {
   let token = /(?:^|;\s*)desk=([a-f0-9]{64})(?:;|$)/.exec(request.headers.get('Cookie') || '')?.[1];

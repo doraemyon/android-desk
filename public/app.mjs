@@ -1,6 +1,6 @@
 import { apkInfo, zipEntries } from '/engine/node/apk.mjs';
 import { DISPLAY_PRESETS, displaySettings, displayFor, displayKey } from '/display-presets.mjs';
-import { initTheme, setTheme } from '/theme.mjs';
+import { initTheme, setTheme, getTheme } from '/theme.mjs';
 
 const paths = {
   android: '<path d="m7 4 2 3m8-3-2 3M4 18a8 8 0 0 1 16 0Z"/><path d="M4 18h16"/><circle cx="8.5" cy="13.5" r=".7" fill="currentColor" stroke="none"/><circle cx="15.5" cy="13.5" r=".7" fill="currentColor" stroke="none"/>',
@@ -30,7 +30,7 @@ function icon(name) { return `<svg viewBox="0 0 24 24" fill="none" stroke="curre
 function hydrate(root = document) { root.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); }); }
 hydrate();
 const $ = id => document.getElementById(id);
-let apps = [], preferences = { cpus: 'auto', profile: 'phone-light', theme: 'light', ...displaySettings() };
+let apps = [], preferences = { cpus: 'auto', profile: 'phone-light', theme: getTheme(), ...displaySettings() };
 let frame = null, engine = null, poll = null, starting = false, pending = null, selected = null, importing = false, saving = false;
 let appliedDisplay = null, displayTask = null, displayFailure = null, displayedRatio = displayFor(preferences).ratio;
 function fillDisplayOptions(select) {
@@ -124,8 +124,9 @@ async function init() {
     if (quota && quota - usage < 1500000000) { $('compat-notice').textContent = '첫 실행과 상태 저장을 위해 브라우저 저장 공간을 1.5GB 이상 확보해 주세요.'; $('compat-notice').hidden = false; }
   }
 }
-function applyPreferences(animate = false) {
-  if (document.body.dataset.theme !== preferences.theme) setTheme(preferences.theme, animate);
+function applyPreferences() {
+  // A late D1 response or cached device preference must never change the theme.
+  preferences.theme = getTheme();
   const screen = displayFor(preferences);
   $('spec-resolution').textContent = `${screen.width} × ${screen.height}`;
   $('device-label').textContent = screen.name;
@@ -292,7 +293,9 @@ document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click
 $('settings-form').addEventListener('submit', async e => {
   e.preventDefault();
   const data = { ...preferences, ...Object.fromEntries(new FormData(e.target)) };
-  try { await api('/preferences', { method: 'PUT', body: JSON.stringify(data) }); preferences = data; displayFailure = null; localStorage.setItem('desk-preferences', JSON.stringify(data)); applyPreferences(true); $('settings-dialog').close(); toast(frame ? '설정을 저장했습니다. CPU 설정은 다음 실행부터 적용됩니다.' : '설정을 저장했습니다.'); } catch (error) { report(error); }
+  setTheme(data.theme, true);
+  preferences.theme = getTheme();
+  try { await api('/preferences', { method: 'PUT', body: JSON.stringify(data) }); preferences = { ...data, theme: getTheme() }; displayFailure = null; localStorage.setItem('desk-preferences', JSON.stringify(preferences)); applyPreferences(); $('settings-dialog').close(); toast(frame ? '설정을 저장했습니다. CPU 설정은 다음 실행부터 적용됩니다.' : '설정을 저장했습니다.'); } catch (error) { report(error); }
 });
 let preferenceQueue = Promise.resolve();
 for (const [id, key] of [['display-select', 'display'], ['quality-select', 'quality'], ['orientation-select', 'orientation']]) {

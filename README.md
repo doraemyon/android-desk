@@ -16,7 +16,7 @@
 
 - `public/app.mjs`: APK 검사·보관, 기기 제어, 화면 크기 맞춤.
 - `public/display-presets.mjs`: Android 논리 화면 크기·밀도·방향 프리셋. 기기 이름은 화면 설정이며 Samsung 펌웨어를 실행하는 것은 아닙니다.
-- `public/theme.mjs`, `public/style.css`: 라이트·다크 테마와 전환 애니메이션. 동작 줄이기 설정을 따릅니다.
+- `public/theme.mjs`, `public/style.css`: 기본 다크 테마와 해·달 전환 버튼. 로그인·메인 화면에서 직접 고른 테마만 공유하고, 전환 애니메이션은 동작 줄이기 설정을 따릅니다.
 - `public/engine/`: 수정한 Vetro 웹 런타임과 빌드한 WASM.
 - `engine-src/`: 고정한 Vetro 원본 전체 소스.
 - `src/worker.mjs`, `src/auth.mjs`: 라우팅, 인증, 앱 메타데이터 API.
