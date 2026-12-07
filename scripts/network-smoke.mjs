@@ -14,12 +14,9 @@ await new Promise((resolve, reject) => {
   let dns = false, web = false;
   const finish = () => { if (dns && web) { clearTimeout(timeout); ws.close(); resolve(); } };
   ws.on('error', error => { clearTimeout(timeout); reject(error); });
-  ws.on('open', () => console.log('WebSocket connected'));
-  ws.on('close', (code, reason) => console.log('WebSocket closed', code, reason.toString()));
   ws.on('message', (bytes, binary) => {
     if (!binary) {
       const control = JSON.parse(bytes.toString());
-      console.log('control', control.type, control.reason || '');
       if (control.type === 'hello') {
         ws.send(encode.dns(1, buildQuery(host)));
         ws.send(encode.connectName(2, host, 80));
@@ -27,7 +24,6 @@ await new Promise((resolve, reject) => {
       return;
     }
     const frame = decode(new Uint8Array(bytes));
-    console.log('frame', frame?.type, frame?.id, frame?.reason || '');
     if (frame?.type === 'dnsAnswer') { dns = answerAddrs(frame.msg).length > 0; finish(); }
     if (frame?.type === 'connected') ws.send(encode.data(2, new TextEncoder().encode(`GET / HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`), false));
     if (frame?.type === 'data') { http += new TextDecoder().decode(frame.data); ws.send(encode.ack(frame.id, frame.data.length, false)); web = /^HTTP\/1\.[01] [23]\d\d/.test(http); finish(); }

@@ -135,7 +135,11 @@ function start(sample = null) {
   starting = true; setSession('loading', '준비 중', '실행 엔진을 준비하고 있습니다.');
   $('idle-screen').hidden = true;
   const p = new URLSearchParams({ embed: '1', profile: preferences.profile, cpus: preferences.cpus, gateway: `${location.origin}/gateway` });
-  if (sample) { p.set('app', sample); p.set('demo', '1'); }
+  if (sample) pending = async () => {
+    toast('샘플 앱을 설치하고 여는 중입니다…', true);
+    await engine.sample(sample);
+    toast('샘플 앱을 실행했습니다.');
+  };
   frame = document.createElement('iframe'); frame.title = '실제 Android 15 화면'; frame.allow = 'cross-origin-isolated; fullscreen'; frame.src = `/engine/app/?${p}`;
   $('phone-screen').append(frame); $('stop-button').hidden = false; $('fullscreen-button').disabled = false;
   poll = setInterval(updateEngine, 600);

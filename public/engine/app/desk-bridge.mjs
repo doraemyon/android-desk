@@ -21,7 +21,7 @@ window.deskEngine = {
       detail: $('status')?.textContent || '',
       screen: { width: $('screen')?.width || 0, height: $('screen')?.height || 0 },
       cpus: s?.stats?.cpus || null,
-      network: s?.stats?.gateway?.state || 'idle',
+      network: s?.stats?.gateway?.state || (/network: online/.test($('status')?.textContent || '') ? 'online' : 'idle'),
       frames: s?.perf?.frames || 0,
     };
   },

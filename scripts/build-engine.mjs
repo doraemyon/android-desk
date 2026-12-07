@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -21,6 +21,6 @@ run(['build', '--locked', '--release', '--target', 'wasm32-unknown-unknown', '-p
 for (const [src, dest] of [['wasm32-unknown-unknown/release/vetro_wasm.wasm', 'vetro_wasm.wasm'], ['threads/wasm32-unknown-unknown/release/vetro_wasm.wasm', 'vetro_wasm_threads.wasm']]) writeFileSync(`public/engine/wasm/${dest}`, readFileSync(`${targetRoot}/${src}`));
 const version = JSON.parse(readFileSync('public/engine/version.json', 'utf8'));
 version.build = 'Compiled from included source with nightly-2026-09-15';
-for (const file of ['wasm/vetro_wasm.wasm', 'wasm/vetro_wasm_threads.wasm']) version.hashes[file] = createHash('sha256').update(readFileSync(`public/engine/${file}`)).digest('hex');
+for (const file of ['wasm/vetro_wasm.wasm', 'wasm/vetro_wasm_threads.wasm', 'app/android-prebuilt.json']) version.hashes[file] = createHash('sha256').update(readFileSync(`public/engine/${file}`)).digest('hex');
 writeFileSync('public/engine/version.json', JSON.stringify(version, null, 2));
 console.log('Browser engine built from included source');
