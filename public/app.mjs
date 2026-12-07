@@ -156,7 +156,7 @@ function updateEngine() {
     if (!engine) return;
     const state = engine.status();
     $('network-status').textContent = ({ online: '인터넷 연결됨', connecting: '연결 중', unreachable: '연결 확인 필요', idle: '연결 대기' })[state.network] || '연결 대기';
-    const detail = `${state.text}\n${state.detail}`;
+    const detail = `${state.text}\n${state.detail}${state.operation ? `\n${state.operation}` : ''}${state.catalog?.length ? `\n${state.catalog.map(a => `${a.id}: ${a.phase}${a.error ? ` (${a.error})` : ''}`).join(', ')}` : ''}`;
     if (detail !== previousLog) { logLines.push(`${new Date().toLocaleTimeString('ko-KR', { hour12: false })} ${detail}`); logLines = logLines.slice(-15); $('engine-log').textContent = logLines.join('\n\n'); previousLog = detail; }
     if (state.error || state.stopped) {
       setSession('error', '확인 필요', '실행 중 문제가 발생했습니다. 실행 상태를 확인해 주세요.');

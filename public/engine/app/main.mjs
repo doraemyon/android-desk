@@ -875,7 +875,7 @@ const catalog = new CatalogPanel({
   install: async (bytes, name, onProgress) => {
     const buf = bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer : bytes.slice().buffer;
     const t0 = performance.now();
-    const r = await adbRequest('install', { bytes: buf, name, open: false }, [buf], onProgress);
+    const r = await adbRequest('install', { bytes: buf, name, open: false, save: false }, [buf], onProgress);
     androidState.installs.push({ name, source: 'catalog', ...r, ms: performance.now() - t0 });
     return r;
   },
@@ -914,7 +914,7 @@ async function installApk(bytes, name = 'app.apk') {
   const buf = ArrayBuffer.isView(bytes) ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : bytes;
   const t0 = performance.now();
   try {
-    const r = await adbRequest('install', { bytes: buf, name }, [buf]);
+    const r = await adbRequest('install', { bytes: buf, name, save: false }, [buf]);
     const entry = { name, ...r, ms: performance.now() - t0 };
     androidState.installs.push(entry);
     $('apk-status').textContent = `${r.info.package} installed (${(r.installMs / 1000).toFixed(1)} s) and opened (${(r.openMs / 1000).toFixed(1)} s): ${r.component ?? 'no main activity'}`;

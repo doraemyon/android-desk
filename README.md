@@ -17,6 +17,8 @@ Android 15 runs in the browser through an ARM64 WebAssembly emulator. Visitors d
 
 Use desktop Chrome or Edge and a computer with at least 8 GB RAM. The first phone snapshot download is about 700 MiB; later starts reuse browser storage. The emulator is slower than a hardware-accelerated Android device. A 512 MiB limit is an import ceiling, not a guarantee that every app of that size runs successfully; large apps consume additional browser and guest memory.
 
+First app installation and launch can take several minutes on a slower host. Android Desk leaves full machine snapshots to the explicit save control during app installation, avoiding a multi-gigabyte background snapshot competing with an app's first launch.
+
 ARM64 and pure Java/Kotlin APKs are supported. Play Store, original Google Play Services, Play Integrity, 32-bit-only native APKs and heavy 3D workloads are outside the supported scope. iOS browsers are not supported by the engine. AAB/XAPK/split APK archives are not accepted by this interface.
 
 Guest networking allows public IPv4 TCP ports 80/443 and DNS. Private addresses and metadata endpoints are refused. Cloudflare's socket platform refuses some destinations, including Cloudflare addresses; not every app or web service can be reached. UDP beyond DNS and arbitrary TCP ports are not exposed.

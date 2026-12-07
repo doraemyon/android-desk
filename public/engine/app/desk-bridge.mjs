@@ -19,6 +19,8 @@ window.deskEngine = {
       error: $('progress-line')?.dataset.kind === 'error',
       fraction: p && !p.hidden && p.hasAttribute('value') ? p.value / p.max : null,
       detail: $('status')?.textContent || '',
+      operation: $('apk-status')?.textContent || '',
+      catalog: window.vetroCatalog?.state()?.apps?.map(a => ({ id: a.id, phase: a.phase, error: a.error })) || [],
       screen: { width: $('screen')?.width || 0, height: $('screen')?.height || 0 },
       cpus: s?.stats?.cpus || null,
       network: s?.stats?.gateway?.state || (/network: online/.test($('status')?.textContent || '') ? 'online' : 'idle'),
@@ -30,7 +32,6 @@ window.deskEngine = {
     await ready();
     if (!['minesweeper', 'flowit'].includes(id)) throw new Error('지원하지 않는 샘플입니다.');
     const catalog = window.vetroCatalog;
-    await catalog.refresh();
     const installed = await catalog.install(id);
     if (installed.phase !== 'installed') throw new Error(installed.error || '샘플 앱을 설치하지 못했습니다.');
     await catalog.open(id);
